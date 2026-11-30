@@ -96,11 +96,14 @@ interface BtnProps {
   disabled?: boolean
   className?: string
   Icon?: LucideIcon
+  /** Required for icon-only buttons. */
+  ariaLabel?: string
 }
 
-export function Btn({ children, onClick, variant = 'default', disabled = false, className = '', Icon }: BtnProps) {
+export function Btn({ children, onClick, variant = 'default', disabled = false, className = '', Icon, ariaLabel }: BtnProps) {
   return (
     <button
+      aria-label={ariaLabel}
       className={`inline-flex items-center justify-center gap-2 border rounded-[8px] px-3 py-2 text-[12px] font-semibold cursor-pointer transition-all duration-100 disabled:opacity-40 disabled:cursor-not-allowed ${BTN_STYLES[variant]} ${className}`}
       onClick={onClick}
       disabled={disabled}
@@ -112,12 +115,19 @@ export function Btn({ children, onClick, variant = 'default', disabled = false, 
 }
 
 // ── Progress bar ─────────────────────────────────────────────
-interface ProgressBarProps { value: number; max?: number }
+interface ProgressBarProps {
+  value: number
+  max?: number
+  /** 'level' = Emerald >50 / Amber 15–50 / Red <15. 'mapping' = always Cyan MAPPING. */
+  tone?: 'level' | 'mapping'
+}
 
-export function ProgressBar({ value, max = 100 }: ProgressBarProps) {
-  const pct = Math.min(100, Math.max(0, (value / max) * 100))
-  const color = pct > 50 ? '#10B981' : pct > 15 ? '#F59E0B' : '#EF4444'
-  const label = pct > 50 ? 'NOMINAL' : pct > 15 ? 'LOW' : 'CRITICAL'
+export function ProgressBar({ value, max = 100, tone = 'level' }: ProgressBarProps) {
+  const safe = Number.isFinite(value) ? value : 0
+  const pct = Math.min(100, Math.max(0, (safe / max) * 100))
+  const mapping = tone === 'mapping'
+  const color = mapping ? '#38BDF8' : pct > 50 ? '#10B981' : pct > 15 ? '#F59E0B' : '#EF4444'
+  const label = mapping ? 'MAPPING' : pct > 50 ? 'NOMINAL' : pct > 15 ? 'LOW' : 'CRITICAL'
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[10px]">

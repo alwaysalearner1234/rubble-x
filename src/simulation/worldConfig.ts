@@ -60,3 +60,20 @@ export const ROBOT_BODY = {
 }
 
 export const SPAWN_POSITION: [number, number, number] = [-10, 0.4, -9]
+
+/** Visual-only fractured beams (no collision). Leaned against slabs, clear of the main paths. */
+export interface BeamSpec {
+  id: string
+  position: [number, number, number]
+  length: number
+  /** Euler XYZ rotation in radians. */
+  rotation: [number, number, number]
+}
+
+export const BEAMS: BeamSpec[] = [
+  { id: 'beam-1', position: [-6, 0.75, -6.2], length: 3.4, rotation: [0.5, 0.15, 0.04] },
+  { id: 'beam-2', position: [5.4, 0.95, -7.4], length: 3.0, rotation: [0.62, -0.2, 0.0] },
+  { id: 'beam-3', position: [-10, 0.7, 4.4], length: 2.8, rotation: [0.1, 1.35, 0.5] },
+  { id: 'beam-4', position: [9.2, 0.35, 7.4], length: 3.2, rotation: [0.08, 0.7, 0.18] },
+  { id: 'beam-5', position: [-2, 0.5, 9.2], length: 2.6, rotation: [0.2, -0.4, 0.3] },
+]

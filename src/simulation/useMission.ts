@@ -7,7 +7,11 @@ export function useMission(): [MissionState, typeof store] {
 
   useEffect(() => {
     const unsub = store.subscribe(() => forceUpdate())
-    return unsub
+    store.startClock()
+    return () => {
+      unsub()
+      store.stopClock()
+    }
   }, [])
 
   return [store.getState(), store]

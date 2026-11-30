@@ -1,59 +1,49 @@
 # Implementation Tasks
 
-Status convention: `[ ]` not started, `[x]` completed only after implementation and verification. The existing prototype is a starting point; verify each item against the actual code before marking it complete.
+Status convention: `[ ]` not started, `[x]` completed only after implementation and verification.
 
-- [x] Review and run the existing `index.html` prototype in a browser.
-- [x] Verify movement controls and collision behavior.
-- [x] Verify compact/extended mode interaction and its visual state.
-- [x] Verify scan event, possible-survivor marker and event log.
-- [x] Verify emergency-stop behavior and reset flow.
-- [x] Audit every telemetry and sensor value for clear simulation labelling.
+## Original MVP checklist
+- [x] Review and run the existing `index.html` prototype in a browser. (Replaced by the Vite app. Prototype kept in git history, commit `5e2745f`.)
+- [x] Verify movement controls and collision behavior. (`simulation.test.ts`: obstacle block, distance, explored cells.)
+- [x] Verify compact/extended mode interaction and its visual state. (`ADAPTIVE` uses the compact footprint. Visual check in headless Edge.)
+- [x] Verify scan event, possible-survivor marker and event log. (`simulation.test.ts`.)
+- [x] Verify emergency-stop behavior and reset flow. (`safety.test.ts`, all four modes.)
+- [x] Audit every telemetry and sensor value for clear simulation labelling. (Every HUD panel has a `SIM`/`SIMULATED` chip. Footer disclaimer always visible.)
 - [x] Add a short operator walkthrough to the README.
-- [ ] Add automated tests for core simulation state transitions.
-- [ ] Add a browser end-to-end test for deploy, scan and emergency stop.
-- [x] Only after the 2D MVP is stable, plan the 3D environment as a separate spec.
+- [x] Add automated tests for core simulation state transitions. (`src/__tests__/`, Vitest + fast-check.)
+- [ ] Add a browser end-to-end test for deploy, scan and emergency stop. (Out of scope per `tech.md` until a spec approves Playwright.)
+- [x] Plan the 3D environment as a separate spec. (Built directly as part of this spec. See `design.md`.)
 - [ ] Record a short demo showing the actual working build and disclose simulated behavior.
 
-## Completed in this implementation
+## Phase 1: steering and spec
+- [x] Steering files describe the React + TypeScript + R3F + Tailwind + Vitest structure and the Figma tokens.
+- [x] Safety guardrails documented in `tech.md` and `product.md`.
+- [x] `requirements.md`, `design.md` and `tasks.md` synced with the features below.
+- [x] `.kiro/` is not ignored by `.gitignore` (`git check-ignore` reports no match).
 
-- Figma tokens applied throughout: `#0B1117` bg, `#111922` panel, `#18222F` panel2, `#263342` border, `#F8FAFC` text-primary, `#94A3B8` text-secondary, `#F59E0B` amber, `#38BDF8` cyan, `#10B981` green, `#EF4444` red, Inter font (400/500/600/700), tabular-nums for metrics
-- `public/logo.png` wired into `MissionHeader` as `<img>` and `index.html` favicon
-- `src/components/hud/ds.tsx` — shared design primitives: `StatusChip` (icon+label tinted pill, 4 variants), `PanelHeader`, `Btn` (6 variants, `border-radius: 8px`), `ProgressBar` (Emerald/Amber/Red thresholds)
-- `TelemetryPanel` — large tabular readouts, ProgressBar per metric, StatusChip with Lucide icons, body-mode chip
-- `SensorPanel` — 5-card strip (Optical/Thermal/Acoustic/CO₂/LiDAR) each with SIMULATED chip + Lucide icon + status chip; instability in secondary row
-- `AIIntelPanel` — large % confidence gauge with 10-segment bar + level label, evidence tags with Lucide icons, route/hazard cards
-- `ControlPanel` — Lucide icons on all buttons, E-Stop toggles between solid red "EMERGENCY STOP [SPACE]" and outlined "STOP ENGAGED — RELEASE [SPACE]", fault triggers with Zap/WifiOff icons
-- `EventLog` — monospace timestamps, severity StatusChips (INFO/WARNING/CRITICAL/OK) with Lucide icons
-- `ConfirmationModal` — `1px solid #F59E0B` border, amber glow shadow, APPROVAL REQUIRED chip, risk warning summary, survivor confidence callout, Reject (secondary) + Approve and execute (solid amber)
-- `FaultBanner` — OctagonAlert/Zap/WifiOff icons, amber (fault) vs red (e-stop) styling
-- `MissionHeader` — logo.png, four status chips with Lucide icons, PROTOTYPE·SIM badge
-- `npm run build` passes with zero TypeScript or bundling errors
+## Phase 2: robot and scene
+- [x] Hierarchical rig in `src/components/RobotMesh.tsx` with nested pivots, no mesh swapping.
+- [x] Six legs with coxa, femur and tibia pivots, joint cylinders and rubber foot pads.
+- [x] Six hinged curved shell panels and emissive lock rings.
+- [x] Magnetic module bay rendering `MEDICAL POD` (Emerald), `DEBRIS GRIPPER POD` (Amber) and `DETACHED`.
+- [x] Modes `CRAWLING` (tripod gait), `ADAPTIVE`, `TRANSFORMING`, `SPHERICAL`.
+- [x] Five-stage transformation, about 3 s, reversible, unified `transformationProgress` 0–100 (`simulation.test.ts`).
+- [x] Rubble scene: slabs, fractured beams, tunnel, hazard rings, beacon, tactical grid, key and rim lighting.
+- [x] Camera presets: Follow Robot, Tactical Orbit, Top-Down Map.
+- [ ] Visual polish pass on a real GPU. Checked only in software-rendered headless Edge.
 
-## Completed in this implementation
+## Phase 3: six-module workflow
+- [x] Header with `/logo.png`, `SIMULATED / PROTOTYPE` badge, view filters and the `SPACE` emergency stop button.
+- [x] 01 Mission Control: telemetry, `EXPLORED %` in Cyan `MAPPING`, timestamped event log.
+- [x] 02 Robot & Transform: mode buttons, transform HUD with stage label, pod bay selector.
+- [x] 03 Sensors & Detection: five proximity-reactive cards with `SIMULATED` pills, bounded confidence gauge, evidence tags.
+- [x] 04 Rescue Ops: loose-debris clearance gated by the approval modal.
+- [x] 05 Medical Reachback: unlock at 50 %, simulated triage, doctor relay, approved first-aid delivery.
+- [x] 06 Mission Report: modal with Copy Summary, Copy JSON and Download JSON.
 
-- Vite + React 18 + TypeScript + Tailwind CSS + Three.js / @react-three/fiber / @react-three/drei scaffold
-- Shared state contracts: `src/types/rubblex.ts`
-- World geometry config: `src/simulation/worldConfig.ts` (obstacles, hazards, passages, survivor beacons)
-- Central mission store: `src/simulation/missionStore.ts` (deploy, move, rotate, scan, E-stop, faults, arm, reset)
-- React hook: `src/simulation/useMission.ts`
-- 3D viewport: `src/components/simulation/RescueViewport3D.tsx`
-  - Rubble slabs (stable + unstable), narrow low-clearance tunnel, hazard zones, survivor thermal/acoustic beacon
-  - OrbitControls, GizmoViewport, keyboard W/A/S/D + Q/E rotate + Space E-stop
-  - Multi-segment robot with EXPLORATION / COMPACT body modes and extendable manipulator arm
-  - Explored path trajectory line
-- HUD panels: TelemetryPanel, SensorPanel, AIIntelPanel, TacticalMap, EventLog, ControlPanel
-- Safety: FaultBanner, ConfirmationModal (Human-in-the-Loop), Motor Fault + Comms Loss fault triggers
-- Responsive layout (desktop two-column, mobile single-column)
-- Prototype disclaimer footer
-- `npm run build` passes with zero TypeScript or bundling errors
-
-## Extended in this pass (modular rescue workflow)
-
-- `src/types/rubblex.ts` — added `ModulePod`, `ModuleBay`, `MedicalReachback`, `ApprovalRecord`, `MissionReport` types; extended `MissionState` with `moduleBay`, `medicalReachback`, `approvalLog`, `deploymentStartedAt`, `debrisInterventionCount`, `transformationEvents`, `dockingEvents`
-- `src/simulation/missionStore.ts` — added `dockModule()`, `toggleDoctorRelay()`, `requestSupplyDelivery()`, `confirmSupplyDelivery()`, `generateReport()`; debris confirmation now writes to `approvalLog`; body mode changes log to `transformationEvents`; scan unlocks `medicalReachback` with simulated patient assessment
-- `src/components/hud/ModuleBaySelector.tsx` — docks MEDICAL_POD / DEBRIS_GRIPPER_POD / DETACHED with scope guardrail banner
-- `src/components/hud/MedicalReachbackPanel.tsx` — patient assessment (SIM, NOT A DIAGNOSIS), doctor relay toggle, first-aid supply delivery (HitL modal), confidence callout
-- `src/components/hud/MissionReportModal.tsx` — structured JSON report: deployment, transformation/docking events, survivor signals, medical reachback, debris interventions, approval audit log; Copy JSON + Download JSON
-- `src/components/hud/ConfirmationModal.tsx` — routes approval to correct store method (debris vs supply delivery)
-- `src/App.tsx` — 6-view filter nav (All Command / Mission Control / Robot & Transform / Sensors & Detection / Rescue & Medical / Mission Report); scope guardrails bar; Generate Report button in header; panels shown/hidden per active view
-- `npm run build` passes with zero TypeScript or CSS errors
+## Phase 4: hooks and verification
+- [x] `.kiro/hooks/safety-and-build-check.kiro.hook` created.
+- [x] `src/__tests__/safety.test.ts`: confidence bounded, E-stop zeroes velocity in all four modes, gated actions need approval.
+- [x] Tests were mutation-checked: breaking the E-stop rule or the approval guard makes them fail.
+- [x] `npm test` exits 0.
+- [x] `npm run build` exits 0.

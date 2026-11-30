@@ -1,61 +1,65 @@
 # RUBBLE-X Rescue Command
 
-A browser-based, interactive **simulation prototype** for an earthquake search-and-rescue robot concept.
+Kiroween 2026, Frankenstein category. A hexapod that stitches itself into an armoured sphere, with swappable magnetic mission pods.
 
-## What this prototype demonstrates
+> **SIMULATED / PROTOTYPE.** This is a browser software simulation. Robot movement, transformation, telemetry, sensor readings, survivor confidence, medical indicators, pod operations and AI advisories are all simulated. There is no hardware link, backend or validated detection model. Confidence values are illustrative, not probabilities. Scope is loose non-structural debris and first-aid reachback only. Nothing here is a medical diagnosis. The software emergency stop is not a certified safety system.
 
-- A 2D rubble-field environment
-- Operator-controlled robot movement
-- Simulated compact/extended mode
-- Simulated sensor scan and survivor marker
-- Mission telemetry, event log and safety stop
-- A command-centre interface for an operator
-
-> **Important:** This is a software demonstration. Robot movement, contraction, sensor readings, survivor detections and telemetry are simulated. This repository does not contain a physically validated robot controller, real thermal/acoustic sensing, or a clinically/operationally validated survivor-detection model.
-
-## Run locally (React + Vite build)
+## Run
 
 ```bash
 npm install
-npm run dev        # development server at http://localhost:5173
-npm run build      # production build to dist/
-npm run preview    # preview the production build
+npm run dev       # http://localhost:5173
+npm run build     # tsc + vite build, output in dist/
+npm test          # vitest run (unit + fast-check property tests)
 ```
 
-The original `index.html` standalone prototype remains in the repo root for reference.
+## What it does
+
+- **3D scene** (React Three Fiber): concrete slabs, fractured beams, a low-clearance tunnel, unstable debris, hazard perimeter rings, a survivor beacon, tactical grid. Camera presets: Follow Robot, Tactical Orbit, Top-Down Map.
+- **Robot rig**: one hierarchical model. Titanium chassis, cyan sensor turret, six legs (coxa, femur, tibia), six hinged armour shells with lock rings, and a rear magnetic module bay.
+- **Operating modes**: `CRAWLING` (tripod gait), `ADAPTIVE` (low crouch, wide splay), `TRANSFORMING` (about 3 s, five stages), `SPHERICAL` (rolling armoured sphere).
+- **Sensors**: optical, thermal °C, acoustic dB, CO₂ ppm and LiDAR m react to proximity. Survivor confidence is clamped to 0–100 and capped at 95.
+- **Rescue ops**: loose-debris clearance, only with the Debris Gripper Pod docked and only after operator approval.
+- **Medical reachback**: unlocks at 50 % simulated confidence. Simulated triage, a doctor-relay toggle, and first-aid delivery that needs the Medical Pod and operator approval.
+- **Mission report**: duration, area, mode and pod history, survivor coordinates, medical actions, debris clearances and the approval audit log. Copy Summary, Copy JSON, Download JSON.
 
 ## Operator walkthrough
 
-1. **Open the app** — the 3D environment loads automatically. All data is labelled SIMULATED.
-2. **Deploy the robot** — click *Deploy Robot* (or press `Deploy` button in the Controls panel). The robot appears in the bottom-left of the 3D scene.
-3. **Move** — use `W/A/S/D` keys or the on-screen d-pad. `Q`/`E` rotate the heading. The 2D tactical map and explored-path trail update in real time.
-4. **Compact mode** — click *Compact Mode* to shrink the robot chassis. Use this near the narrow tunnel passage (centre of the scene).
-5. **Sensor scan** — click *◎ Run Sensor Scan* to fire all six simulated sensors. Thermal, acoustic, CO₂ and LiDAR values update. If the robot is within range of the survivor beacon, the AI panel shows a confidence score and evidence tags.
-6. **Review AI intelligence** — the *04 / Survivor Intelligence* panel shows the illustrative confidence, recommended body mode, route guidance and hazard summary. These are advisory — a qualified operator must verify all findings.
-7. **Extend the manipulator arm** — click *Extend Arm*. A Human-in-the-Loop confirmation modal requires operator approval before proceeding.
-8. **Fault simulation** — click *Motor Fault* or *Comms Loss* to inject a simulated fault. The fault banner appears and movement is disabled. Click *Release* to clear.
-9. **Emergency stop** — press `Space` or click *⬛ EMERGENCY STOP* at any time. All movement and scanning halt immediately. Click *Release Stop / Clear Fault* to resume.
-10. **Reset** — click *Reset Mission* to return the robot to the start position and clear all events.
+1. Click **Deploy Robot**. The robot appears on the green spawn pad.
+2. Drive with `W/S` (move), `A/D` (turn), `Q/E` (strafe), or the on-screen pad. Pick **Follow Robot** for a chase camera.
+3. Try **Adaptive** for a low profile through the tunnel.
+4. Detach any pod, then press **Transform to Sphere**. Watch the five stages reach 100 %. Press **Unfold to Hexapod** to reverse it. You can reverse mid-way.
+5. Drive toward the beacon in the east (around X 6, Z 2). Thermal, acoustic and CO₂ rise. Run **Sensor Scan** to mark a possible survivor.
+6. At 50 % confidence, **05 Medical Reachback** unlocks. Dock the **Medical Pod**, connect the doctor relay, then **Deliver First-Aid Supplies** and approve it in the modal.
+7. Dock the **Debris Gripper Pod** and use **04 Rescue Ops** to request a loose-debris clearance. Approve or reject it.
+8. Press `SPACE` at any time to stop. Press it again to release. A stop cancels any pending approval.
+9. Use **Motor Fault** or **Comms Loss** to see fault handling.
+10. Press **Generate Mission Report** to export.
 
-## Kiro project structure
+## Safety rules enforced in code and tests
 
-- `.kiro/steering/` — persistent product, technical and repository guidance.
-- `.kiro/specs/rescue-command/` — feature requirements, design and implementation tasks.
+- Debris clearance and first-aid delivery execute only inside `confirmApproval(true)`. Approving with nothing pending does nothing. Preconditions are re-checked at approval time.
+- Emergency stop sets velocity to exactly 0 in all four modes, blocks motion until release and rejects any pending approval.
+- Confidence stays within 0–100 for any input, including `NaN` and `Infinity`.
 
-Use these files as the initial Kiro context. Update the spec as the implementation evolves; do not mark tasks complete unless the corresponding behavior exists and has been tested.
+## Layout
 
-## Current scope and next milestones
+```
+src/app/                 shell, header, view filters, keyboard hook
+src/components/          RobotMesh, simulation/ (3D viewport), hud/ (cards, modals, ds.tsx)
+src/simulation/          mission store, modes, safety rules, world queries, report
+src/sensors/             sensor model, confidence scoring, advisory rules
+src/types/rubblex.ts     shared contracts
+src/__tests__/           Vitest + fast-check
+.kiro/                   steering, specs, hooks
+```
 
-1. Preserve the working single-page simulation.
-2. Separate the UI, simulation state and sensor-event logic into maintainable modules.
-3. Add an interactive 3D rubble environment.
-4. Add clearly labelled simulated camera, thermal and acoustic feeds.
-5. Add explainable AI-assisted event summaries with confidence and uncertainty.
-6. Add automated tests and a short demo walkthrough.
+The original standalone `index.html` prototype is in git history (commit `5e2745f`).
 
-## Safety and responsible claims
+## Not done
 
-RUBBLE-X is a concept under development. Do not describe simulated detections as confirmed survivors or simulated controls as real robot actuation. Any future physical prototype must have independent safety controls, human supervision, engineering validation and controlled testing before deployment.
+- No browser end-to-end test. Tests cover logic only. The 3D visuals were checked by hand in headless Edge, not by an automated test.
+- No demo recording yet.
 
 ## License
 

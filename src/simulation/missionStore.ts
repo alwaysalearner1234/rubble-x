@@ -1,43 +1,38 @@
 // ============================================================
-// RUBBLE-X — central mission state store (no external lib)
-// All values are SIMULATED. No real robot or sensors.
+// RUBBLE-X — central mission store (framework-free)
+// Every value is SIMULATED. No real robot, sensor or patient.
 // ============================================================
 import type {
-  MissionState, RobotState, SensorBundle, AIIntelligence,
-  MissionEvent, BodyMode, FaultTrigger, SurvivorSignal,
-  ModulePod, MedicalReachback, ApprovalRecord, MissionReport
+  ApprovalKind, ApprovalRecord, FaultTrigger, MedicalReachback, MissionEvent, MissionPhase,
+  MissionReport, MissionState, ModulePod, OperatingMode, RobotState, SurvivorSignal,
 } from '../types/rubblex'
-import { SPAWN_POSITION, OBSTACLES, HAZARD_ZONES, ROBOT_BODY, SURVIVOR_BEACONS } from './worldConfig'
+import { SPAWN_POSITION, SURVIVOR_BEACONS } from './worldConfig'
+import { MODE_SPEED, TURN_RATE, advanceTransformation, bodyModeFor, clamp } from './robotMode'
+import {
+  applyEmergencyStop, canDockModule, canMove, canRequestDebrisClearance, canRequestFirstAid,
+  isHexapodMode, isOperational,
+} from './safety'
+import { collidesWithObstacle, inHazard } from './worldQueries'
+import {
+  ELEVATED_CONFIDENCE_PCT, SIGNAL_CONFIDENCE_PCT, computeSensorBundle, computeSurvivorConfidence, idleSensors,
+} from '../sensors/sensorModel'
+import { buildIntelligence } from '../sensors/intelligence'
+import { buildMissionReport } from './report'
 
 type Listener = (state: MissionState) => void
+export type MoveDir = 'forward' | 'backward' | 'strafeLeft' | 'strafeRight'
 
-function makeSensorBundle(): SensorBundle {
-  const now = Date.now()
-  return {
-    optical:     { label: 'OPTICAL',      unit: 'lux',  value: 'IDLE', status: 'IDLE', simulated: true, updatedAt: now },
-    thermal:     { label: 'THERMAL',      unit: '°C',   value: 'IDLE', status: 'IDLE', simulated: true, updatedAt: now },
-    acoustic:    { label: 'ACOUSTIC',     unit: 'dB',   value: 'IDLE', status: 'IDLE', simulated: true, updatedAt: now },
-    co2:         { label: 'CO₂',          unit: 'ppm',  value: 'IDLE', status: 'IDLE', simulated: true, updatedAt: now },
-    instability: { label: 'INSTABILITY',  unit: '/10',  value: 'IDLE', status: 'IDLE', simulated: true, updatedAt: now },
-    lidar:       { label: 'LIDAR',        unit: 'm',    value: 'IDLE', status: 'IDLE', simulated: true, updatedAt: now },
-  }
-}
-
-function makeAI(): AIIntelligence {
-  return {
-    survivorConfidence: 0,
-    recommendedMode: 'EXPLORATION',
-    recommendedRoute: 'No route computed yet.',
-    hazardSummary: 'No hazards flagged.',
-    evidenceTags: [],
-    lastUpdated: Date.now(),
-  }
-}
+const MAX_EVENTS = 80
+const SENSE_INTERVAL_MS = 1000
+const VELOCITY_HOLD_MS = 250
 
 function makeRobot(): RobotState {
   return {
     position: { x: SPAWN_POSITION[0], y: SPAWN_POSITION[1], z: SPAWN_POSITION[2], heading: 0 },
-    bodyMode: 'EXPLORATION',
+    operatingMode: 'CRAWLING',
+    transformationProgress: 0,
+    transformTarget: null,
+    velocity: 0,
     deployed: false,
     stopped: false,
     fault: null,
@@ -46,462 +41,611 @@ function makeRobot(): RobotState {
     distanceTravelled: 0,
     exploredCells: new Set(),
     pathHistory: [[SPAWN_POSITION[0], SPAWN_POSITION[1], SPAWN_POSITION[2]]],
-    armExtended: false,
+    gripperExtended: false,
   }
 }
 
-function initialState(): MissionState {
+function makeMedical(): MedicalReachback {
+  return {
+    unlocked: false,
+    doctorRelayActive: false,
+    doctorRelayConnectedAt: null,
+    suppliesDelivered: false,
+    patientAssessment: {
+      postureStatus: '—',
+      responsiveness: '—',
+      thermalReading: '—',
+      respiratoryRate: '—',
+      generatedAt: null,
+    },
+  }
+}
+
+export function initialState(now = Date.now()): MissionState {
   return {
     robot: makeRobot(),
-    sensors: makeSensorBundle(),
-    ai: makeAI(),
+    sensors: idleSensors(now),
+    ai: {
+      survivorConfidence: 0,
+      recommendedMode: 'CRAWLING',
+      recommendedRoute: 'No route computed yet.',
+      hazardSummary: 'No hazards flagged.',
+      hazardLevel: 'LOW',
+      evidenceTags: [],
+      lastUpdated: now,
+    },
     survivors: [],
-    events: [{ id: 'init', timestamp: Date.now(), message: 'System ready. Awaiting deployment.', level: 'info' }],
+    events: [{ id: 'init', timestamp: now, message: 'System ready (simulation). Awaiting deployment.', level: 'info' }],
     missionPhase: 'STANDBY',
     missionProgress: 0,
-    debrisRequest: { pending: false, description: '', confirmed: null },
-    tick: 0,
-    moduleBay: { docked: 'DETACHED', dockingAt: null },
-    medicalReachback: {
-      unlocked: false,
-      doctorRelayActive: false,
-      doctorRelayConnectedAt: null,
-      suppliesDelivered: false,
-      supplyDeliveryRequest: { pending: false, confirmed: null },
-      patientAssessment: {
-        postureStatus: '—',
-        responsiveness: '—',
-        thermalReading: '—',
-        respiratoryRate: '—',
-        generatedAt: null,
-      },
-    },
+    approvalRequest: { pending: false, kind: null, description: '' },
     approvalLog: [],
+    moduleBay: { docked: 'DETACHED', dockingAt: null },
+    medicalReachback: makeMedical(),
     deploymentStartedAt: null,
-    debrisInterventionCount: 0,
-    transformationEvents: [],
-    dockingEvents: [],
+    debrisClearedCount: 0,
+    modeHistory: [],
+    podHistory: [],
+    medicalActions: [],
+    tick: 0,
   }
 }
 
-// ---- AAB collision check ----
-function collidesWithObstacle(nx: number, ny: number, nz: number, mode: BodyMode): boolean {
-  const { halfW, halfD } = ROBOT_BODY[mode]
-  for (const obs of OBSTACLES) {
-    const [ox, , oz] = obs.position
-    const [sw, , sd] = obs.size
-    if (
-      nx > ox - sw / 2 - halfW && nx < ox + sw / 2 + halfW &&
-      nz > oz - sd / 2 - halfD && nz < oz + sd / 2 + halfD
-    ) return true
-  }
-  return false
+let evCounter = 0
+function withEvent(events: MissionEvent[], message: string, level: MissionEvent['level'], now = Date.now()): MissionEvent[] {
+  evCounter += 1
+  return [{ id: `ev-${now}-${evCounter}`, timestamp: now, message, level }, ...events].slice(0, MAX_EVENTS)
 }
 
-function inHazard(x: number, z: number): boolean {
-  return HAZARD_ZONES.some(hz => {
-    const dx = x - hz.position[0], dz = z - hz.position[2]
-    return Math.sqrt(dx * dx + dz * dz) < hz.radius
-  })
+let recCounter = 0
+function makeRecord(kind: ApprovalKind, action: string, approved: boolean, note: string, now = Date.now()): ApprovalRecord {
+  recCounter += 1
+  return { id: `apr-${now}-${recCounter}`, timestamp: now, kind, action, approved, note }
 }
 
-function distToNearestObstacle(x: number, z: number): number {
-  let min = 99
-  for (const obs of OBSTACLES) {
-    const dx = x - obs.position[0], dz = z - obs.position[2]
-    const d = Math.sqrt(dx * dx + dz * dz) - Math.max(obs.size[0], obs.size[2]) / 2
-    if (d < min) min = d
-  }
-  return Math.max(0, min)
+const ACTION_LABEL: Record<ApprovalKind, string> = {
+  DEBRIS_CLEARANCE: 'Loose, non-structural debris clearance (DEBRIS GRIPPER POD)',
+  FIRST_AID_DELIVERY: 'First-aid supply delivery (MEDICAL POD)',
 }
 
-function distToSurvivor(x: number, z: number): number {
-  const sv = SURVIVOR_BEACONS[0].position
-  const dx = x - sv[0], dz = z - sv[2]
-  return Math.sqrt(dx * dx + dz * dz)
+function phaseFor(s: MissionState): MissionPhase {
+  if (s.robot.fault) return 'FAULT'
+  if (s.robot.stopped) return 'STOPPED'
+  if (!s.robot.deployed) return 'STANDBY'
+  return s.survivors.length > 0 ? 'ALERT' : 'DEPLOYED'
 }
 
-function addEvent(state: MissionState, message: string, level: MissionEvent['level']): MissionEvent[] {
-  const ev: MissionEvent = { id: `ev-${Date.now()}-${Math.random()}`, timestamp: Date.now(), message, level }
-  return [ev, ...state.events].slice(0, 80)
-}
+const iso = (now: number) => new Date(now).toISOString()
 
-// ---- Store ----
-class MissionStore {
+export class MissionStore {
   private state: MissionState = initialState()
   private listeners: Listener[] = []
+  private timer: ReturnType<typeof setInterval> | null = null
+  private lastTickAt = 0
+  private lastMoveAt = 0
+  private lastSenseAt = 0
+  private lastBlockedLogAt = 0
 
-  getState() { return this.state }
+  getState(): MissionState {
+    return this.state
+  }
 
-  subscribe(fn: Listener) {
+  subscribe(fn: Listener): () => void {
     this.listeners.push(fn)
-    return () => { this.listeners = this.listeners.filter(l => l !== fn) }
+    return () => {
+      this.listeners = this.listeners.filter(l => l !== fn)
+    }
   }
 
-  private notify() {
-    const s = { ...this.state }
-    this.listeners.forEach(l => l(s))
+  // ── internals ────────────────────────────────────────────
+
+  /** Recompute sensors, advisory text, link and the medical unlock from the robot position. */
+  private derive(s: MissionState, now: number): MissionState {
+    if (!s.robot.deployed) return { ...s, missionPhase: phaseFor(s) }
+    const commsLost = s.robot.fault === 'COMMS_LOSS'
+    const { sensors, inputs } = computeSensorBundle(s.robot.position, now, { commsLost })
+    const confidence = computeSurvivorConfidence(inputs)
+    const ai = buildIntelligence(sensors, confidence, s.robot.operatingMode, now)
+
+    const fromSpawn = Math.hypot(s.robot.position.x - SPAWN_POSITION[0], s.robot.position.z - SPAWN_POSITION[2])
+    const linkQuality = commsLost ? 0 : Math.round(clamp(100 - fromSpawn * 2.2, 20, 100))
+
+    let medical = s.medicalReachback
+    let events = s.events
+    if (!medical.unlocked && confidence >= ELEVATED_CONFIDENCE_PCT) {
+      medical = {
+        ...medical,
+        unlocked: true,
+        patientAssessment: makeAssessment(confidence, now),
+      }
+      events = withEvent(events, `Medical Reachback unlocked (simulated confidence ${confidence}%).`, 'warn', now)
+    }
+    const next: MissionState = {
+      ...s,
+      robot: { ...s.robot, linkQuality },
+      sensors,
+      ai,
+      medicalReachback: medical,
+      events,
+    }
+    return { ...next, missionPhase: phaseFor(next) }
   }
 
-  private set(patch: Partial<MissionState>) {
-    this.state = { ...this.state, ...patch, tick: this.state.tick + 1 }
-    this.notify()
+  private commit(next: MissionState, now = Date.now()): void {
+    this.lastSenseAt = now
+    this.state = { ...this.derive(next, now), tick: this.state.tick + 1 }
+    const snapshot = this.state
+    this.listeners.forEach(l => l(snapshot))
   }
 
-  // ---- Public actions ----
-
-  deploy() {
-    if (this.state.robot.deployed) return
-    const robot: RobotState = { ...this.state.robot, deployed: true, stopped: false, fault: null }
-    const transformationEvents = [...this.state.transformationEvents, `${new Date().toISOString()} — Robot deployed`]
-    this.set({
-      robot,
-      missionPhase: 'DEPLOYED',
-      deploymentStartedAt: Date.now(),
-      transformationEvents,
-      events: addEvent(this.state, 'Robot deployed into simulated environment.', 'success'),
-    })
+  /** Stop the robot and auto-reject any pending approval. Used by E-stop and faults. */
+  private haltAndCancelApproval(s: MissionState, reason: string, now: number): MissionState {
+    let next: MissionState = { ...s, robot: applyEmergencyStop(s.robot) }
+    if (s.approvalRequest.pending && s.approvalRequest.kind) {
+      const kind = s.approvalRequest.kind
+      next = {
+        ...next,
+        approvalRequest: { pending: false, kind: null, description: '' },
+        approvalLog: [makeRecord(kind, ACTION_LABEL[kind], false, `Auto-rejected: ${reason}`, now), ...s.approvalLog],
+      }
+    }
+    return next
   }
 
-  move(dir: 'forward' | 'backward' | 'left' | 'right') {
-    const { robot, missionPhase } = this.state
-    if (!robot.deployed || robot.stopped || robot.fault) return
-    const step = robot.bodyMode === 'COMPACT' ? 0.5 : 0.65
-    const { x, y, z, heading } = robot.position
-    let nx = x, nz = z
-    if (dir === 'forward')  { nx += Math.sin(heading) * step; nz -= Math.cos(heading) * step }
+  // ── clock ────────────────────────────────────────────────
+
+  startClock(intervalMs = 50): void {
+    if (this.timer) return
+    this.lastTickAt = Date.now()
+    this.timer = setInterval(() => {
+      const now = Date.now()
+      this.tick(Math.min(now - this.lastTickAt, 200), now)
+      this.lastTickAt = now
+    }, intervalMs)
+  }
+
+  stopClock(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+  }
+
+  /** Advance time-based state. Public so tests can drive time deterministically. */
+  tick(dtMs: number, now = Date.now()): void {
+    const s = this.state
+    let robot = s.robot
+    let events = s.events
+    let modeHistory = s.modeHistory
+    let changed = false
+
+    if (robot.velocity !== 0 && now - this.lastMoveAt > VELOCITY_HOLD_MS) {
+      robot = { ...robot, velocity: 0 }
+      changed = true
+    }
+
+    if (isOperational(robot) && robot.transformTarget !== null) {
+      const target = robot.transformTarget
+      const progress = advanceTransformation(robot.transformationProgress, target, dtMs)
+      if (progress !== robot.transformationProgress) {
+        robot = { ...robot, transformationProgress: progress }
+        changed = true
+      }
+      if (progress === target) {
+        const mode: OperatingMode = target === 100 ? 'SPHERICAL' : 'CRAWLING'
+        robot = { ...robot, operatingMode: mode, transformTarget: null, velocity: 0 }
+        events = withEvent(events, target === 100 ? 'Transformation complete: SPHERICAL mode locked.' : 'Unfold complete: CRAWLING mode.', 'success', now)
+        modeHistory = [...modeHistory, `${iso(now)} → ${mode}`]
+        changed = true
+      }
+    }
+
+    if (robot.deployed && now - this.lastSenseAt >= SENSE_INTERVAL_MS) changed = true
+
+    if (changed) this.commit({ ...s, robot, events, modeHistory }, now)
+  }
+
+  // ── mission lifecycle ────────────────────────────────────
+
+  deploy(): void {
+    const s = this.state
+    if (s.robot.deployed) return
+    const now = Date.now()
+    this.commit({
+      ...s,
+      robot: { ...s.robot, deployed: true, velocity: 0 },
+      deploymentStartedAt: now,
+      modeHistory: [...s.modeHistory, `${iso(now)} → CRAWLING (deployed)`],
+      events: withEvent(s.events, 'Robot deployed into the simulated environment.', 'success', now),
+    }, now)
+  }
+
+  reset(): void {
+    const now = Date.now()
+    this.lastMoveAt = 0
+    this.lastBlockedLogAt = 0
+    this.state = initialState(now)
+    this.lastSenseAt = now
+    const snapshot = this.state
+    this.listeners.forEach(l => l(snapshot))
+  }
+
+  /** Load a scenario patch. For tests and demos only. */
+  hydrate(patch: Partial<MissionState>): void {
+    this.commit({ ...this.state, ...patch })
+  }
+
+  // ── movement ─────────────────────────────────────────────
+
+  /** Move for `dt` seconds at the current mode speed. */
+  move(dir: MoveDir, dt = 0.1): void {
+    const s = this.state
+    const r = s.robot
+    if (!canMove(r)) return
+    const now = Date.now()
+    const speed = MODE_SPEED[r.operatingMode]
+    const step = speed * clamp(dt, 0, 2)
+    if (step <= 0) return
+    const { x, y, z, heading } = r.position
+    let nx = x
+    let nz = z
+    if (dir === 'forward') { nx += Math.sin(heading) * step; nz -= Math.cos(heading) * step }
     if (dir === 'backward') { nx -= Math.sin(heading) * step; nz += Math.cos(heading) * step }
-    if (dir === 'left')  { nx -= Math.cos(heading) * step; nz -= Math.sin(heading) * step }
-    if (dir === 'right') { nx += Math.cos(heading) * step; nz += Math.sin(heading) * step }
-    nx = Math.max(-11.5, Math.min(11.5, nx))
-    nz = Math.max(-11.5, Math.min(11.5, nz))
-    if (collidesWithObstacle(nx, y, nz, robot.bodyMode)) {
-      this.set({ events: addEvent(this.state, 'Obstacle detected — route blocked.', 'warn') })
+    if (dir === 'strafeRight') { nx += Math.cos(heading) * step; nz += Math.sin(heading) * step }
+    if (dir === 'strafeLeft') { nx -= Math.cos(heading) * step; nz -= Math.sin(heading) * step }
+    nx = clamp(nx, -11.5, 11.5)
+    nz = clamp(nz, -11.5, 11.5)
+
+    if (collidesWithObstacle(nx, nz, bodyModeFor(r.operatingMode))) {
+      let events = s.events
+      if (now - this.lastBlockedLogAt > 1500) {
+        events = withEvent(events, 'Obstacle detected. Route blocked.', 'warn', now)
+        this.lastBlockedLogAt = now
+      }
+      this.commit({ ...s, robot: { ...r, velocity: 0 }, events }, now)
       return
     }
+
     const dist = Math.hypot(nx - x, nz - z)
-    const cell = `${Math.floor(nx / 2)},${Math.floor(nz / 2)}`
-    const exploredCells = new Set(robot.exploredCells)
-    exploredCells.add(cell)
-    const pathHistory = [...robot.pathHistory, [nx, y, nz] as [number, number, number]].slice(-200)
-    const newBattery = Math.max(0, robot.battery - dist * 0.15)
-    const updatedRobot: RobotState = {
-      ...robot,
+    const cells = new Set(r.exploredCells)
+    cells.add(`${Math.floor(nx / 2)},${Math.floor(nz / 2)}`)
+    const robot: RobotState = {
+      ...r,
       position: { x: nx, y, z: nz, heading },
-      battery: newBattery,
-      distanceTravelled: robot.distanceTravelled + dist,
-      exploredCells,
-      pathHistory,
+      velocity: speed,
+      battery: Math.max(0, r.battery - dist * 0.15),
+      distanceTravelled: r.distanceTravelled + dist,
+      exploredCells: cells,
+      pathHistory: [...r.pathHistory, [nx, y, nz] as [number, number, number]].slice(-300),
     }
-    const hazardNow = inHazard(nx, nz)
-    let evs = this.state.events
-    if (hazardNow) evs = addEvent({ ...this.state, events: evs }, '⚠ Entered hazard zone — structural instability detected.', 'warn')
-    const progress = Math.min(100, Math.round((exploredCells.size / 60) * 100))
-    this.set({ robot: updatedRobot, events: evs, missionProgress: progress, missionPhase: missionPhase === 'STANDBY' ? 'DEPLOYED' : missionPhase })
-    this.updateProximitySensors(nx, nz)
-  }
-
-  rotate(dir: 'cw' | 'ccw') {
-    const { robot } = this.state
-    if (!robot.deployed || robot.stopped || robot.fault) return
-    const delta = dir === 'cw' ? 0.15 : -0.15
-    this.set({ robot: { ...robot, position: { ...robot.position, heading: robot.position.heading + delta } } })
-  }
-
-  toggleBodyMode() {
-    const { robot } = this.state
-    if (!robot.deployed || robot.stopped || robot.fault) return
-    const newMode: BodyMode = robot.bodyMode === 'EXPLORATION' ? 'COMPACT' : 'EXPLORATION'
-    const transformationEvents = [...this.state.transformationEvents, `${new Date().toISOString()} — Body mode → ${newMode}`]
-    this.set({
-      robot: { ...robot, bodyMode: newMode },
-      transformationEvents,
-      events: addEvent(this.state, `Body mode switched to ${newMode}.`, 'info'),
-    })
-  }
-
-  toggleArm() {
-    const { robot } = this.state
-    if (!robot.deployed || robot.stopped || robot.fault) return
-    const armExtended = !robot.armExtended
-    if (armExtended) {
-      // Human-in-the-loop: request confirmation — loose, non-structural debris only
-      this.set({
-        debrisRequest: {
-          pending: true,
-          description: 'Extend manipulator arm to displace loose, non-structural debris only. This action requires operator approval. RUBBLE-X must not engage load-bearing or structural elements.',
-          confirmed: null
-        },
-        events: addEvent(this.state, 'Awaiting operator confirmation before arm extension (loose debris only).', 'warn'),
-      })
-    } else {
-      this.set({
-        robot: { ...robot, armExtended: false },
-        events: addEvent(this.state, 'Manipulator arm retracted.', 'info'),
-      })
+    let events = s.events
+    if (inHazard(nx, nz) && !inHazard(x, z)) {
+      events = withEvent(events, 'Entered hazard zone. Structural instability reported (simulated).', 'warn', now)
     }
+    this.lastMoveAt = now
+    this.commit({ ...s, robot, events, missionProgress: Math.min(100, Math.round((cells.size / 60) * 100)) }, now)
   }
 
-  confirmDebrisAction(approved: boolean) {
-    const { robot } = this.state
-    const record: ApprovalRecord = {
-      id: `apr-${Date.now()}`,
-      timestamp: Date.now(),
-      action: 'Arm extension — loose non-structural debris manipulation',
-      approved,
-      operatorNote: approved ? 'Operator confirmed' : 'Operator rejected',
-    }
-    if (approved) {
-      this.set({
-        robot: { ...robot, armExtended: true },
-        debrisRequest: { pending: false, description: '', confirmed: true },
-        debrisInterventionCount: this.state.debrisInterventionCount + 1,
-        approvalLog: [record, ...this.state.approvalLog],
-        events: addEvent(this.state, 'Operator approved — manipulator arm extended (loose debris only).', 'success'),
-      })
-    } else {
-      this.set({
-        debrisRequest: { pending: false, description: '', confirmed: false },
-        approvalLog: [record, ...this.state.approvalLog],
-        events: addEvent(this.state, 'Operator rejected arm extension.', 'info'),
-      })
-    }
-  }
-
-  scan() {
-    const { robot } = this.state
-    if (!robot.deployed || robot.stopped || robot.fault) return
-    const { x, z } = robot.position
-    const dist = distToSurvivor(x, z)
-    const confidence = Math.max(0, Math.min(0.97, 1 - dist / 18))
-    const thermal = confidence > 0.3
-    const acoustic = confidence > 0.5
-    const co2Val = 400 + Math.round(confidence * 1800)
-    const thermalVal = thermal ? +(32 + confidence * 5).toFixed(1) : 20
-    const acousticVal = acoustic ? Math.round(45 + confidence * 30) : 20
-    const lidarDist = distToNearestObstacle(x, z)
-    const instability = inHazard(x, z) ? +(4 + Math.random() * 4).toFixed(1) : +(Math.random() * 3).toFixed(1)
+  /** Turn for `dt` seconds. */
+  rotate(dir: 'cw' | 'ccw', dt = 0.1): void {
+    const s = this.state
+    if (!canMove(s.robot)) return
     const now = Date.now()
-    const sensors: SensorBundle = {
-      optical:     { label: 'OPTICAL',     unit: 'lux',  value: 'ACTIVE',       status: 'ACTIVE',   simulated: true, updatedAt: now },
-      thermal:     { label: 'THERMAL',     unit: '°C',   value: thermalVal,     status: thermal ? 'SIGNAL' : 'ACTIVE',  simulated: true, updatedAt: now },
-      acoustic:    { label: 'ACOUSTIC',    unit: 'dB',   value: acousticVal,    status: acoustic ? 'PATTERN' : 'ACTIVE', simulated: true, updatedAt: now },
-      co2:         { label: 'CO₂',         unit: 'ppm',  value: co2Val,         status: co2Val > 1000 ? 'WARNING' : 'ACTIVE', simulated: true, updatedAt: now },
-      instability: { label: 'INSTABILITY', unit: '/10',  value: instability,    status: +instability > 5 ? 'WARNING' : 'ACTIVE', simulated: true, updatedAt: now },
-      lidar:       { label: 'LIDAR',       unit: 'm',    value: +lidarDist.toFixed(2), status: lidarDist < 1.5 ? 'WARNING' : 'ACTIVE', simulated: true, updatedAt: now },
+    const delta = (dir === 'cw' ? 1 : -1) * TURN_RATE * clamp(dt, 0, 2)
+    this.lastMoveAt = now
+    this.commit({
+      ...s,
+      robot: {
+        ...s.robot,
+        velocity: MODE_SPEED[s.robot.operatingMode] * 0.5,
+        position: { ...s.robot.position, heading: s.robot.position.heading + delta },
+      },
+    }, now)
+  }
+
+  // ── operating modes and transformation ───────────────────
+
+  private setMode(mode: 'CRAWLING' | 'ADAPTIVE'): void {
+    const s = this.state
+    const now = Date.now()
+    if (!isOperational(s.robot) || !isHexapodMode(s.robot) || s.robot.operatingMode === mode) return
+    this.commit({
+      ...s,
+      robot: { ...s.robot, operatingMode: mode, velocity: 0 },
+      modeHistory: [...s.modeHistory, `${iso(now)} → ${mode}`],
+      events: withEvent(s.events, `Operating mode: ${mode}.`, 'info', now),
+    }, now)
+  }
+
+  /** Begin, or reverse, the hexapod/sphere transformation. */
+  startTransform(): void {
+    const s = this.state
+    const r = s.robot
+    const now = Date.now()
+    if (!isOperational(r)) return
+    if (r.operatingMode === 'TRANSFORMING') {
+      const target = r.transformTarget === 100 ? 0 : 100
+      this.commit({
+        ...s,
+        robot: { ...r, transformTarget: target },
+        events: withEvent(s.events, target === 0 ? 'Transformation reversed: unfolding.' : 'Transformation resumed: folding.', 'info', now),
+      }, now)
+      return
     }
-    const tags: string[] = []
-    if (thermal)  tags.push('THERMAL-HIT')
-    if (acoustic) tags.push('ACOUSTIC-PATTERN')
-    if (co2Val > 1200) tags.push('ELEVATED-CO₂')
-    if (instability > 5) tags.push('UNSTABLE-DEBRIS')
-    const ai: AIIntelligence = {
-      survivorConfidence: confidence,
-      recommendedMode: lidarDist < 1.2 ? 'COMPACT' : 'EXPLORATION',
-      recommendedRoute: confidence > 0.5 ? 'Advance toward east corridor — survivor signal strongest.' : 'Continue sweep — no strong signal yet.',
-      hazardSummary: instability > 5 ? 'High structural instability. Proceed with caution.' : 'No critical hazards at current position.',
-      evidenceTags: tags,
-      lastUpdated: now,
+    if (r.operatingMode === 'SPHERICAL') {
+      this.commit({
+        ...s,
+        robot: { ...r, operatingMode: 'TRANSFORMING', transformTarget: 0, velocity: 0 },
+        modeHistory: [...s.modeHistory, `${iso(now)} → TRANSFORMING (unfold)`],
+        events: withEvent(s.events, 'Unfolding to hexapod.', 'info', now),
+      }, now)
+      return
     }
-    let survivors = [...this.state.survivors]
-    if (confidence > 0.25 && !survivors.some(s => s.id === 'survivor-1')) {
+    if (s.moduleBay.docked !== 'DETACHED') {
+      this.commit({ ...s, events: withEvent(s.events, 'Detach the mission pod before transforming to sphere.', 'warn', now) }, now)
+      return
+    }
+    this.commit({
+      ...s,
+      robot: { ...r, operatingMode: 'TRANSFORMING', transformTarget: 100, velocity: 0, gripperExtended: false },
+      modeHistory: [...s.modeHistory, `${iso(now)} → TRANSFORMING (fold)`],
+      events: withEvent(s.events, 'Transforming to sphere.', 'info', now),
+    }, now)
+  }
+
+  /** Mode button handler. */
+  requestMode(mode: OperatingMode): void {
+    const r = this.state.robot
+    const cur = r.operatingMode
+    if (mode === cur) return
+    if (mode === 'CRAWLING' || mode === 'ADAPTIVE') {
+      if (cur === 'CRAWLING' || cur === 'ADAPTIVE') this.setMode(mode)
+      else if (cur === 'SPHERICAL' || (cur === 'TRANSFORMING' && r.transformTarget === 100)) this.startTransform()
+      return
+    }
+    if (mode === 'SPHERICAL') {
+      if (cur === 'CRAWLING' || cur === 'ADAPTIVE' || (cur === 'TRANSFORMING' && r.transformTarget === 0)) this.startTransform()
+      return
+    }
+    this.startTransform() // TRANSFORMING button toggles the transform
+  }
+
+  // ── sensing ──────────────────────────────────────────────
+
+  scan(): void {
+    const s = this.state
+    const r = s.robot
+    const now = Date.now()
+    if (!isOperational(r) || !isHexapodMode(r)) {
+      this.commit({ ...s, events: withEvent(s.events, 'Scan unavailable: unfold the robot and clear stops or faults.', 'warn', now) }, now)
+      return
+    }
+    const confidence = s.ai.survivorConfidence
+    const thermal = typeof s.sensors.thermal.value === 'number' ? s.sensors.thermal.value : NaN
+    const acoustic = typeof s.sensors.acoustic.value === 'number' ? s.sensors.acoustic.value : NaN
+    let survivors = s.survivors
+    if (confidence >= SIGNAL_CONFIDENCE_PCT) {
       const sv: SurvivorSignal = {
         id: 'survivor-1',
         position: SURVIVOR_BEACONS[0].position,
         confidence,
-        thermalEvidence: thermal,
-        acousticEvidence: acoustic,
-        confirmedByOperator: false,
-        markedAt: now,
+        thermalEvidence: thermal >= 30,
+        acousticEvidence: acoustic >= 50,
+        confirmedByOperator: s.survivors[0]?.confirmedByOperator ?? false,
+        markedAt: s.survivors[0]?.markedAt ?? now,
       }
       survivors = [sv]
     }
-    // Unlock medical reachback once a survivor is detected
-    const medUnlocked = confidence > 0.25
-    const medicalReachback: MedicalReachback = {
-      ...this.state.medicalReachback,
-      unlocked: this.state.medicalReachback.unlocked || medUnlocked,
-      patientAssessment: medUnlocked && !this.state.medicalReachback.unlocked ? {
-        postureStatus: 'Supine — motionless (SIM)',
-        responsiveness: 'Unresponsive to verbal stimulus (SIM)',
-        thermalReading: `${(36 + confidence * 2).toFixed(1)} °C (SIM)`,
-        respiratoryRate: `${Math.round(10 + confidence * 8)} bpm (SIM)`,
-        generatedAt: now,
-      } : this.state.medicalReachback.patientAssessment,
+    const tags = s.ai.evidenceTags.join(', ') || 'no strong signatures'
+    this.commit({
+      ...s,
+      survivors,
+      medicalReachback: confidence >= ELEVATED_CONFIDENCE_PCT
+        ? { ...s.medicalReachback, patientAssessment: makeAssessment(confidence, now) }
+        : s.medicalReachback,
+      events: withEvent(s.events, `Scan complete. Simulated confidence ${confidence}% (${tags}).`, confidence >= SIGNAL_CONFIDENCE_PCT ? 'warn' : 'info', now),
+    }, now)
+  }
+
+  // ── magnetic module bay ──────────────────────────────────
+
+  dockModule(pod: ModulePod): void {
+    const s = this.state
+    const now = Date.now()
+    const gate = canDockModule(s)
+    if (!gate.ok) {
+      this.commit({ ...s, events: withEvent(s.events, `Module bay locked: ${gate.reason}`, 'warn', now) }, now)
+      return
+    }
+    if (s.moduleBay.docked === pod) return
+    const label = pod === 'DETACHED' ? 'Pod detached' : `${pod.replace(/_/g, ' ')} docked`
+    this.commit({
+      ...s,
+      moduleBay: { docked: pod, dockingAt: now },
+      robot: pod === 'DEBRIS_GRIPPER_POD' ? s.robot : { ...s.robot, gripperExtended: false },
+      podHistory: [...s.podHistory, `${iso(now)} → ${label}`],
+      events: withEvent(s.events, `Module bay: ${label}.`, 'info', now),
+    }, now)
+  }
+
+  // ── human-in-the-loop approvals ──────────────────────────
+
+  requestDebrisClearance(): void {
+    const s = this.state
+    const now = Date.now()
+    const gate = canRequestDebrisClearance(s)
+    if (!gate.ok) {
+      this.commit({ ...s, events: withEvent(s.events, `Debris clearance unavailable: ${gate.reason}`, 'warn', now) }, now)
+      return
+    }
+    this.commit({
+      ...s,
+      approvalRequest: {
+        pending: true,
+        kind: 'DEBRIS_CLEARANCE',
+        description: 'Extend the gripper to clear LOOSE, NON-STRUCTURAL debris only. The robot must not lift or move load-bearing or structural elements.',
+      },
+      events: withEvent(s.events, 'Awaiting operator approval: loose debris clearance.', 'warn', now),
+    }, now)
+  }
+
+  requestFirstAid(): void {
+    const s = this.state
+    const now = Date.now()
+    const gate = canRequestFirstAid(s)
+    if (!gate.ok) {
+      this.commit({ ...s, events: withEvent(s.events, `First-aid delivery unavailable: ${gate.reason}`, 'warn', now) }, now)
+      return
+    }
+    this.commit({
+      ...s,
+      approvalRequest: {
+        pending: true,
+        kind: 'FIRST_AID_DELIVERY',
+        description: 'Deploy a first-aid kit from the MEDICAL POD at the survivor location. First-aid supplies only. No surgical action and no diagnosis.',
+      },
+      events: withEvent(s.events, 'Awaiting operator approval: first-aid supply delivery.', 'warn', now),
+    }, now)
+  }
+
+  /** The only path that executes a gated action. Does nothing when no request is pending. */
+  confirmApproval(approved: boolean): void {
+    const s = this.state
+    const req = s.approvalRequest
+    if (!req.pending || !req.kind) return
+    const now = Date.now()
+    const kind = req.kind
+    const cleared = { pending: false, kind: null, description: '' } as const
+
+    if (!approved) {
+      this.commit({
+        ...s,
+        approvalRequest: cleared,
+        approvalLog: [makeRecord(kind, ACTION_LABEL[kind], false, 'Operator rejected', now), ...s.approvalLog],
+        events: withEvent(s.events, `Operator rejected: ${ACTION_LABEL[kind]}.`, 'info', now),
+      }, now)
+      return
     }
 
-    const level: MissionEvent['level'] = confidence > 0.5 ? 'warn' : 'info'
-    this.set({
-      sensors,
-      ai,
-      survivors,
-      medicalReachback,
-      missionPhase: confidence > 0.25 ? 'ALERT' : 'DEPLOYED',
-      events: addEvent(this.state, `Scan complete — simulated confidence ${Math.round(confidence * 100)}%. ${tags.join(', ') || 'No strong signatures.'}`, level),
-    })
+    const gate = kind === 'DEBRIS_CLEARANCE'
+      ? canRequestDebrisClearance({ ...s, approvalRequest: cleared })
+      : canRequestFirstAid({ ...s, approvalRequest: cleared })
+    if (!gate.ok) {
+      this.commit({
+        ...s,
+        approvalRequest: cleared,
+        approvalLog: [makeRecord(kind, ACTION_LABEL[kind], false, `Voided on approval: ${gate.reason}`, now), ...s.approvalLog],
+        events: withEvent(s.events, `Approval voided: ${gate.reason}`, 'warn', now),
+      }, now)
+      return
+    }
+
+    const record = makeRecord(kind, ACTION_LABEL[kind], true, 'Operator approved', now)
+    if (kind === 'DEBRIS_CLEARANCE') {
+      this.commit({
+        ...s,
+        approvalRequest: cleared,
+        approvalLog: [record, ...s.approvalLog],
+        robot: { ...s.robot, gripperExtended: true },
+        debrisClearedCount: s.debrisClearedCount + 1,
+        events: withEvent(s.events, 'Approved: loose debris cleared (simulated).', 'success', now),
+      }, now)
+    } else {
+      this.commit({
+        ...s,
+        approvalRequest: cleared,
+        approvalLog: [record, ...s.approvalLog],
+        medicalReachback: { ...s.medicalReachback, suppliesDelivered: true },
+        medicalActions: [...s.medicalActions, `${iso(now)} First-aid kit delivered (simulated)`],
+        events: withEvent(s.events, 'Approved: first-aid supplies delivered (simulated).', 'success', now),
+      }, now)
+    }
   }
 
-  // ── Module Bay ───────────────────────────────────────────
-  dockModule(pod: ModulePod) {
-    const label = pod === 'DETACHED' ? 'Module detached' : `${pod.replace('_', ' ')} docked`
-    const dockingEvents = [...this.state.dockingEvents, `${new Date().toISOString()} — ${label}`]
-    this.set({
-      moduleBay: { docked: pod, dockingAt: Date.now() },
-      dockingEvents,
-      events: addEvent(this.state, `Module bay: ${label}.`, 'info'),
-    })
+  retractGripper(): void {
+    const s = this.state
+    if (!s.robot.gripperExtended) return
+    const now = Date.now()
+    this.commit({
+      ...s,
+      robot: { ...s.robot, gripperExtended: false },
+      events: withEvent(s.events, 'Gripper retracted.', 'info', now),
+    }, now)
   }
 
-  // ── Medical Reachback ────────────────────────────────────
-  toggleDoctorRelay() {
-    const mr = this.state.medicalReachback
+  // ── medical reachback ────────────────────────────────────
+
+  toggleDoctorRelay(): void {
+    const s = this.state
+    const mr = s.medicalReachback
+    const now = Date.now()
     if (!mr.unlocked) return
+    if (!mr.doctorRelayActive && s.robot.fault === 'COMMS_LOSS') {
+      this.commit({ ...s, events: withEvent(s.events, 'Doctor relay unavailable: communications lost.', 'warn', now) }, now)
+      return
+    }
     const active = !mr.doctorRelayActive
-    this.set({
+    this.commit({
+      ...s,
       medicalReachback: {
         ...mr,
         doctorRelayActive: active,
-        doctorRelayConnectedAt: active ? Date.now() : mr.doctorRelayConnectedAt,
+        doctorRelayConnectedAt: active ? now : mr.doctorRelayConnectedAt,
       },
-      events: addEvent(
-        this.state,
-        active ? 'Remote Medical Professional relay connected (SIM).' : 'Doctor relay disconnected.',
-        active ? 'success' : 'info',
-      ),
-    })
+      medicalActions: [...s.medicalActions, `${iso(now)} Doctor relay ${active ? 'connected' : 'disconnected'} (simulated)`],
+      events: withEvent(s.events, active ? 'Remote medical professional relay connected (simulated).' : 'Doctor relay disconnected.', active ? 'success' : 'info', now),
+    }, now)
   }
 
-  requestSupplyDelivery() {
-    const mr = this.state.medicalReachback
-    if (!mr.unlocked || this.state.moduleBay.docked !== 'MEDICAL_POD') return
-    // HitL approval required
-    this.set({
-      medicalReachback: { ...mr, supplyDeliveryRequest: { pending: true, confirmed: null } },
-      debrisRequest: {
-        pending: true,
-        description: 'Deploy first-aid kit from MEDICAL POD to survivor location. First-aid supplies only — no surgical or clinical actions. Requires operator approval.',
-        confirmed: null,
-      },
-      events: addEvent(this.state, 'Awaiting operator approval to deliver first-aid supplies.', 'warn'),
-    })
-  }
+  // ── safety ───────────────────────────────────────────────
 
-  confirmSupplyDelivery(approved: boolean) {
-    const mr = this.state.medicalReachback
-    const record: ApprovalRecord = {
-      id: `apr-${Date.now()}`,
-      timestamp: Date.now(),
-      action: 'First-aid supply delivery from MEDICAL POD',
-      approved,
-      operatorNote: approved ? 'Operator approved supply delivery' : 'Operator rejected supply delivery',
-    }
-    this.set({
-      medicalReachback: {
-        ...mr,
-        suppliesDelivered: approved ? true : mr.suppliesDelivered,
-        supplyDeliveryRequest: { pending: false, confirmed: approved },
-      },
-      debrisRequest: { pending: false, description: '', confirmed: approved },
-      approvalLog: [record, ...this.state.approvalLog],
-      events: addEvent(
-        this.state,
-        approved ? 'First-aid supplies delivered to survivor location (SIM).' : 'Supply delivery rejected by operator.',
-        approved ? 'success' : 'info',
-      ),
-    })
-  }
-
-  // ── Mission Report ───────────────────────────────────────
-  generateReport(): MissionReport {
+  emergencyStop(): void {
     const s = this.state
-    const deployDuration = s.deploymentStartedAt
-      ? Math.round((Date.now() - s.deploymentStartedAt) / 1000)
-      : 0
-    return {
-      missionId: 'RX-042',
-      generatedAt: Date.now(),
-      deploymentStartedAt: s.deploymentStartedAt,
-      deploymentDurationSec: deployDuration,
-      distanceTravelledM: +s.robot.distanceTravelled.toFixed(2),
-      cellsExplored: s.robot.exploredCells.size,
-      missionProgress: s.missionProgress,
-      transformationEvents: s.transformationEvents,
-      dockingEvents: s.dockingEvents,
-      survivorSignals: s.survivors.map(sv => ({
-        id: sv.id,
-        confidence: sv.confidence,
-        position: sv.position,
-        thermalEvidence: sv.thermalEvidence,
-        acousticEvidence: sv.acousticEvidence,
-        confirmedByOperator: sv.confirmedByOperator,
-      })),
-      medicalReachback: {
-        doctorRelayUsed: s.medicalReachback.doctorRelayActive || s.medicalReachback.doctorRelayConnectedAt !== null,
-        suppliesDelivered: s.medicalReachback.suppliesDelivered,
-      },
-      debrisInterventions: s.debrisInterventionCount,
-      approvalAuditLog: s.approvalLog,
-      disclaimer: 'SIMULATED DATA — This report is generated from a software prototype and does not represent real-world operations, confirmed survivor detections, or validated medical assessments.',
-    }
-  }
-
-  confirmSurvivor(id: string) {
-    this.set({
-      survivors: this.state.survivors.map(s => s.id === id ? { ...s, confirmedByOperator: true } : s),
-      events: addEvent(this.state, `Survivor marker ${id} confirmed by operator.`, 'success'),
-    })
-  }
-
-  emergencyStop() {
-    this.set({
-      robot: { ...this.state.robot, stopped: true },
-      missionPhase: 'STOPPED',
-      events: addEvent(this.state, 'EMERGENCY STOP — robot simulation halted.', 'danger'),
-    })
-  }
-
-  releaseStop() {
-    if (!this.state.robot.deployed) return
-    this.set({
-      robot: { ...this.state.robot, stopped: false, fault: null },
-      missionPhase: 'DEPLOYED',
-      events: addEvent(this.state, 'Emergency stop released — robot resuming.', 'info'),
-    })
-  }
-
-  triggerFault(fault: FaultTrigger) {
-    this.set({
-      robot: { ...this.state.robot, stopped: true, fault },
-      missionPhase: 'FAULT',
-      sensors: {
-        ...this.state.sensors,
-        ...(fault === 'COMMS_LOSS' ? {
-          optical:  { ...this.state.sensors.optical,  status: 'ERROR', value: 'NO SIGNAL', updatedAt: Date.now() },
-          acoustic: { ...this.state.sensors.acoustic, status: 'ERROR', value: 'NO SIGNAL', updatedAt: Date.now() },
-        } : {}),
-      },
-      events: addEvent(this.state, `FAULT: ${fault.replace('_', ' ')} detected.`, 'danger'),
-    })
-  }
-
-  reset() {
-    this.state = initialState()
-    this.notify()
-  }
-
-  private updateProximitySensors(x: number, z: number) {
-    const lidarDist = distToNearestObstacle(x, z)
-    const co2Base = 420 + Math.round(Math.random() * 80)
+    if (s.robot.stopped && !s.approvalRequest.pending) return
     const now = Date.now()
-    this.state = {
-      ...this.state,
-      sensors: {
-        ...this.state.sensors,
-        lidar:   { ...this.state.sensors.lidar,   value: +lidarDist.toFixed(2), status: lidarDist < 1.5 ? 'WARNING' : 'IDLE', updatedAt: now },
-        co2:     { ...this.state.sensors.co2,     value: co2Base,               status: 'IDLE', updatedAt: now },
-        optical: { ...this.state.sensors.optical, value: 'ACTIVE',              status: 'ACTIVE', updatedAt: now },
-      },
-    }
+    const next = this.haltAndCancelApproval(s, 'emergency stop', now)
+    this.commit({ ...next, events: withEvent(next.events, 'EMERGENCY STOP. Robot halted (simulation).', 'danger', now) }, now)
+  }
+
+  releaseStop(): void {
+    const s = this.state
+    if (!s.robot.stopped && !s.robot.fault) return
+    const now = Date.now()
+    this.commit({
+      ...s,
+      robot: { ...s.robot, stopped: false, fault: null, velocity: 0 },
+      events: withEvent(s.events, 'Emergency stop released.', 'info', now),
+    }, now)
+  }
+
+  triggerFault(fault: FaultTrigger): void {
+    const s = this.state
+    if (s.robot.fault) return
+    const now = Date.now()
+    const halted = this.haltAndCancelApproval(s, fault.toLowerCase().replace('_', ' '), now)
+    const mr = halted.medicalReachback
+    const relayDropped = fault === 'COMMS_LOSS' && mr.doctorRelayActive
+    this.commit({
+      ...halted,
+      robot: { ...halted.robot, fault },
+      medicalReachback: relayDropped ? { ...mr, doctorRelayActive: false } : mr,
+      medicalActions: relayDropped ? [...halted.medicalActions, `${iso(now)} Doctor relay dropped (comms loss)`] : halted.medicalActions,
+      events: withEvent(halted.events, `FAULT: ${fault.replace('_', ' ')} (simulated).`, 'danger', now),
+    }, now)
+  }
+
+  // ── reporting ────────────────────────────────────────────
+
+  generateReport(now = Date.now()): MissionReport {
+    return buildMissionReport(this.state, now)
+  }
+}
+
+function makeAssessment(confidence: number, now: number) {
+  return {
+    postureStatus: 'Supine, little movement (SIM)',
+    responsiveness: 'No response to voice (SIM)',
+    thermalReading: `${(35.5 + confidence / 100 * 1.5).toFixed(1)} °C (SIM)`,
+    respiratoryRate: `${Math.round(10 + confidence / 100 * 8)} /min (SIM)`,
+    generatedAt: now,
   }
 }
 

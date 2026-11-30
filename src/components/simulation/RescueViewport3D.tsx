@@ -1,45 +1,82 @@
 // ============================================================
-// RUBBLE-X — 3D Collapsed-Building Simulation Viewport
-// Rendered with @react-three/fiber + @react-three/drei
-// All geometry is SIMULATED. No real structure depicted.
+// RUBBLE-X — 3D collapsed-building simulation viewport
+// React Three Fiber + drei. Every object here is SIMULATED.
 // ============================================================
-import { Suspense, useRef, useEffect } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls, Line, Html, GizmoHelper, GizmoViewport } from '@react-three/drei'
+import { Environment, GizmoHelper, GizmoViewport, Html, Lightformer, Line, OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
+import { Crosshair, Orbit, Map as MapIcon } from 'lucide-react'
 import type { MissionState } from '../../types/rubblex'
-import { OBSTACLES, HAZARD_ZONES, NARROW_PASSAGES, SURVIVOR_BEACONS, WORLD_HALF, ROBOT_BODY } from '../../simulation/worldConfig'
+import {
+  BEAMS, HAZARD_ZONES, NARROW_PASSAGES, OBSTACLES, SURVIVOR_BEACONS, WORLD_HALF,
+} from '../../simulation/worldConfig'
+import RobotMesh from '../RobotMesh'
 
-// ---- Figma design tokens (mirror tailwind.config.js) ----
 const T = {
-  cyan:   '#38BDF8',  // sky-400
-  amber:  '#F59E0B',  // amber-400
-  red:    '#EF4444',  // red-500
-  green:  '#10B981',  // emerald-500
-  bg:     '#0B1117',
-  panel:  '#111922',
-  line:   '#1E3040',
-  muted:  '#91a2b3',
+  cyan: '#38BDF8',
+  amber: '#F59E0B',
+  red: '#EF4444',
+  green: '#10B981',
+  bg: '#0B1117',
+  line: '#263342',
+  muted: '#94A3B8',
 }
 
-// ---- Rubble slab ----
-function RubbleSlab({ obs }: { obs: (typeof OBSTACLES)[0] }) {
-  const color     = obs.unstable ? '#c0683a' : '#4a5a65'
-  const edgeColor = obs.unstable ? T.amber   : '#697780'
+type CameraPreset = 'follow' | 'orbit' | 'topdown'
+
+/** Small deterministic PRNG so the rubble looks the same every load. */
+function mulberry32(seed: number) {
+  let a = seed
+  return () => {
+    a |= 0
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const concrete = new THREE.MeshStandardMaterial({ color: '#5a646d', roughness: 0.96, metalness: 0.05 })
+const concreteUnstable = new THREE.MeshStandardMaterial({ color: '#8a5a3c', roughness: 0.95, metalness: 0.05 })
+const concreteDark = new THREE.MeshStandardMaterial({ color: '#434b53', roughness: 1, metalness: 0 })
+const rebar = new THREE.MeshStandardMaterial({ color: '#7a4a2a', roughness: 0.7, metalness: 0.6 })
+
+// ── Slabs with deterministic tilt and chipped chunks on top ──
+function RubbleSlab({ obs, index }: { obs: (typeof OBSTACLES)[number]; index: number }) {
+  // All randomness is drawn once inside the memo so the slab never changes between renders.
+  const { chunks, tilt, edgeGeo } = useMemo(() => {
+    const rnd = mulberry32(1000 + index * 17)
+    const tiltValue = (rnd() - 0.5) * 0.05
+    const n = 3 + Math.floor(rnd() * 3)
+    const list = Array.from({ length: n }, () => ({
+      p: [(rnd() - 0.5) * obs.size[0] * 0.8, obs.size[1] / 2 + 0.06, (rnd() - 0.5) * obs.size[2] * 0.8] as [number, number, number],
+      s: [0.15 + rnd() * 0.3, 0.12 + rnd() * 0.18, 0.15 + rnd() * 0.3] as [number, number, number],
+      r: [rnd() * 0.5, rnd() * Math.PI, rnd() * 0.5] as [number, number, number],
+    }))
+    const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(...obs.size))
+    return { chunks: list, tilt: tiltValue, edgeGeo }
+  }, [index, obs.size])
+  const mat = obs.unstable ? concreteUnstable : concrete
   return (
     <group position={obs.position}>
-      <mesh receiveShadow castShadow>
-        <boxGeometry args={obs.size} />
-        <meshStandardMaterial color={color} roughness={0.9} metalness={0.1} />
-      </mesh>
-      <lineSegments>
-        <edgesGeometry args={[new THREE.BoxGeometry(...obs.size)]} />
-        <lineBasicMaterial color={edgeColor} />
-      </lineSegments>
+      <group rotation={[tilt, 0, -tilt]}>
+        <mesh receiveShadow castShadow material={mat}>
+          <boxGeometry args={obs.size} />
+        </mesh>
+        <lineSegments geometry={edgeGeo}>
+          <lineBasicMaterial color={obs.unstable ? T.amber : '#7b8792'} />
+        </lineSegments>
+        {chunks.map((c, i) => (
+          <mesh key={i} position={c.p} rotation={c.r} scale={c.s} material={concreteDark} castShadow>
+            <dodecahedronGeometry args={[1, 0]} />
+          </mesh>
+        ))}
+      </group>
       {obs.unstable && (
-        <Html center distanceFactor={6} style={{ pointerEvents: 'none', userSelect: 'none' }}>
-          <div style={{ color: T.amber, fontSize: 11, fontWeight: 700, background: '#1a1200cc', padding: '2px 5px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-            ⚠ UNSTABLE
+        <Html center distanceFactor={9} position={[0, obs.size[1] / 2 + 0.5, 0]} style={{ pointerEvents: 'none' }}>
+          <div style={{ color: T.amber, fontSize: 10, fontWeight: 700, background: '#0B1117cc', padding: '2px 5px', borderRadius: 4, whiteSpace: 'nowrap', border: `1px solid ${T.amber}55` }}>
+            ⚠ UNSTABLE DEBRIS
           </div>
         </Html>
       )}
@@ -47,80 +84,128 @@ function RubbleSlab({ obs }: { obs: (typeof OBSTACLES)[0] }) {
   )
 }
 
-// ---- Narrow passage tunnel ----
-function NarrowPassage({ passage }: { passage: (typeof NARROW_PASSAGES)[0] }) {
+// ── Fractured beam: two segments with a gap and exposed rebar ──
+function FracturedBeam({ beam }: { beam: (typeof BEAMS)[number] }) {
+  const half = beam.length / 2
+  return (
+    <group position={beam.position} rotation={beam.rotation}>
+      <mesh position={[0, 0, -half * 0.55]} castShadow material={concrete}>
+        <boxGeometry args={[0.28, 0.28, half * 0.9]} />
+      </mesh>
+      <mesh position={[0.02, -0.03, half * 0.55]} rotation={[0.08, 0.1, 0.06]} castShadow material={concrete}>
+        <boxGeometry args={[0.28, 0.28, half * 0.9]} />
+      </mesh>
+      {[-0.07, 0.07].map(x => (
+        <mesh key={x} position={[x, 0.02, 0]} rotation={[Math.PI / 2, 0, 0]} material={rebar}>
+          <cylinderGeometry args={[0.012, 0.012, 0.5, 6]} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+// ── Tunnel ──
+function NarrowPassage({ passage }: { passage: (typeof NARROW_PASSAGES)[number] }) {
+  const [w, h, d] = passage.size
   return (
     <group position={passage.position}>
-      <mesh position={[-passage.size[0] / 2 - 0.1, 0, 0]}>
-        <boxGeometry args={[0.2, passage.size[1] * 2, passage.size[2]]} />
-        <meshStandardMaterial color="#2d4050" roughness={1} transparent opacity={0.7} />
+      {[-1, 1].map(side => (
+        <mesh key={side} position={[side * (w / 2 + 0.1), 0, 0]} material={concreteDark}>
+          <boxGeometry args={[0.2, h * 2, d]} />
+        </mesh>
+      ))}
+      <mesh position={[0, h, 0]} material={concrete}>
+        <boxGeometry args={[w + 0.4, 0.15, d]} />
       </mesh>
-      <mesh position={[passage.size[0] / 2 + 0.1, 0, 0]}>
-        <boxGeometry args={[0.2, passage.size[1] * 2, passage.size[2]]} />
-        <meshStandardMaterial color="#2d4050" roughness={1} transparent opacity={0.7} />
-      </mesh>
-      <mesh position={[0, passage.size[1], 0]}>
-        <boxGeometry args={[passage.size[0] + 0.4, 0.15, passage.size[2]]} />
-        <meshStandardMaterial color="#3a4f5c" roughness={1} />
-      </mesh>
-      <Html center distanceFactor={5} position={[0, passage.size[1] + 0.4, 0]} style={{ pointerEvents: 'none' }}>
-        <div style={{ color: T.cyan, fontSize: 10, background: `${T.bg}cc`, padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-          COMPACT MODE REQUIRED
+      <Html center distanceFactor={9} position={[0, h + 0.5, 0]} style={{ pointerEvents: 'none' }}>
+        <div style={{ color: T.cyan, fontSize: 10, background: '#0B1117cc', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap', border: `1px solid ${T.cyan}55` }}>
+          LOW CLEARANCE · ADAPTIVE ADVISED
         </div>
       </Html>
     </group>
   )
 }
 
-// ---- Hazard zone ----
-function HazardZone({ hz }: { hz: (typeof HAZARD_ZONES)[0] }) {
-  const meshRef = useRef<THREE.Mesh>(null)
+// ── Hazard perimeter ring with warning posts ──
+function HazardZone({ hz }: { hz: (typeof HAZARD_ZONES)[number] }) {
+  const ring = useRef<THREE.MeshStandardMaterial>(null)
+  const disc = useRef<THREE.MeshStandardMaterial>(null)
   useFrame(({ clock }) => {
-    if (meshRef.current) {
-      const mat = meshRef.current.material as THREE.MeshStandardMaterial
-      mat.opacity = 0.15 + 0.1 * Math.sin(clock.getElapsedTime() * 2)
-    }
+    const p = 0.5 + 0.5 * Math.sin(clock.getElapsedTime() * 2.2)
+    if (ring.current) ring.current.emissiveIntensity = 0.7 + 0.9 * p
+    if (disc.current) disc.current.opacity = 0.1 + 0.08 * p
   })
+  const posts = useMemo(
+    () => Array.from({ length: 8 }, (_, i) => {
+      const a = (i / 8) * Math.PI * 2
+      return [Math.cos(a) * hz.radius, Math.sin(a) * hz.radius] as [number, number]
+    }),
+    [hz.radius],
+  )
   return (
-    <group position={hz.position}>
-      <mesh ref={meshRef} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[hz.radius, 32]} />
-        <meshStandardMaterial color={T.red} transparent opacity={0.2} depthWrite={false} />
+    <group position={[hz.position[0], 0, hz.position[2]]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+        <circleGeometry args={[hz.radius, 40]} />
+        <meshStandardMaterial ref={disc} color={T.red} transparent opacity={0.14} depthWrite={false} />
       </mesh>
-      <Html center distanceFactor={6} style={{ pointerEvents: 'none' }}>
-        <div style={{ color: T.red, fontSize: 11, fontWeight: 700, background: '#1a0000cc', padding: '2px 5px', borderRadius: 4 }}>
-          ▲ HAZARD
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
+        <torusGeometry args={[hz.radius, 0.06, 8, 64]} />
+        <meshStandardMaterial ref={ring} color={T.red} emissive={T.red} emissiveIntensity={1} />
+      </mesh>
+      {posts.map(([x, z], i) => (
+        <mesh key={i} position={[x, 0.22, z]} castShadow>
+          <coneGeometry args={[0.1, 0.44, 8]} />
+          <meshStandardMaterial color={T.amber} emissive={T.amber} emissiveIntensity={0.35} />
+        </mesh>
+      ))}
+      <Html center distanceFactor={9} position={[0, 0.8, 0]} style={{ pointerEvents: 'none' }}>
+        <div style={{ color: T.red, fontSize: 10, fontWeight: 700, background: '#0B1117cc', padding: '2px 5px', borderRadius: 4, border: `1px solid ${T.red}55` }}>
+          ▲ HAZARD PERIMETER
         </div>
       </Html>
     </group>
   )
 }
 
-// ---- Survivor beacon ----
-function SurvivorBeacon({ beacon, detected }: { beacon: (typeof SURVIVOR_BEACONS)[0]; detected: boolean }) {
-  const meshRef = useRef<THREE.Mesh>(null)
+// ── Survivor beacon: thermal shimmer + acoustic pulses ──
+function SurvivorBeacon({ beacon, detected }: { beacon: (typeof SURVIVOR_BEACONS)[number]; detected: boolean }) {
+  const core = useRef<THREE.Mesh>(null)
+  const pulses = useRef<(THREE.Mesh | null)[]>([])
   useFrame(({ clock }) => {
-    if (meshRef.current) {
-      meshRef.current.position.y = 0.6 + Math.sin(clock.getElapsedTime() * 2) * 0.08
-      const mat = meshRef.current.material as THREE.MeshStandardMaterial
-      mat.emissiveIntensity = detected ? 0.6 + 0.4 * Math.sin(clock.getElapsedTime() * 3) : 0.3
+    const t = clock.getElapsedTime()
+    if (core.current) {
+      core.current.position.y = 0.55 + Math.sin(t * 2) * 0.08
+      const m = core.current.material as THREE.MeshStandardMaterial
+      m.emissiveIntensity = detected ? 0.7 + 0.5 * Math.sin(t * 3) : 0.25
     }
+    pulses.current.forEach((p, i) => {
+      if (!p) return
+      const ph = (t * 0.5 + i / 2) % 1
+      p.scale.setScalar(0.6 + ph * 2.2)
+      ;(p.material as THREE.MeshBasicMaterial).opacity = detected ? (1 - ph) * 0.45 : (1 - ph) * 0.12
+    })
   })
   return (
-    <group position={beacon.position}>
-      {/* thermal shimmer ring */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.6, 0.9, 32]} />
-        <meshStandardMaterial color={T.amber} transparent opacity={detected ? 0.5 : 0.15} depthWrite={false} />
+    <group position={[beacon.position[0], 0, beacon.position[2]]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
+        <ringGeometry args={[0.55, 0.85, 40]} />
+        <meshBasicMaterial color={T.amber} transparent opacity={detected ? 0.5 : 0.14} depthWrite={false} />
       </mesh>
-      <mesh ref={meshRef}>
-        <octahedronGeometry args={[0.3, 0]} />
-        <meshStandardMaterial color={detected ? T.amber : '#8b6a3a'} emissive="#ff6600" emissiveIntensity={0.4} />
+      {[0, 1].map(i => (
+        <mesh key={i} ref={el => { pulses.current[i] = el }} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]}>
+          <ringGeometry args={[0.9, 0.96, 48]} />
+          <meshBasicMaterial color={T.cyan} transparent opacity={0.2} depthWrite={false} />
+        </mesh>
+      ))}
+      <mesh ref={core}>
+        <octahedronGeometry args={[0.26, 0]} />
+        <meshStandardMaterial color={detected ? T.amber : '#8b6a3a'} emissive="#ff7a00" emissiveIntensity={0.3} />
       </mesh>
+      <pointLight color={T.amber} intensity={detected ? 1.4 : 0.35} distance={4} position={[0, 0.7, 0]} />
       {detected && (
-        <Html center distanceFactor={5} position={[0, 1.1, 0]} style={{ pointerEvents: 'none' }}>
-          <div style={{ color: T.amber, fontSize: 11, fontWeight: 700, background: '#1a0d00cc', padding: '3px 7px', borderRadius: 4, whiteSpace: 'nowrap', border: `1px solid ${T.amber}44` }}>
-            ◆ POSSIBLE SURVIVOR
+        <Html center distanceFactor={9} position={[0, 1.3, 0]} style={{ pointerEvents: 'none' }}>
+          <div style={{ color: T.amber, fontSize: 10, fontWeight: 700, background: '#0B1117cc', padding: '3px 7px', borderRadius: 4, whiteSpace: 'nowrap', border: `1px solid ${T.amber}66` }}>
+            ◆ POSSIBLE SURVIVOR · SIM
           </div>
         </Html>
       )}
@@ -128,173 +213,186 @@ function SurvivorBeacon({ beacon, detected }: { beacon: (typeof SURVIVOR_BEACONS
   )
 }
 
-// ---- Robot body ----
-function RobotMesh({ state }: { state: MissionState }) {
-  const groupRef = useRef<THREE.Group>(null)
-  const armRef   = useRef<THREE.Mesh>(null)
-  const { robot } = state
-  const { x, y, z, heading } = robot.position
-  const compact   = robot.bodyMode === 'COMPACT'
-  const dims      = compact ? ROBOT_BODY.COMPACT : ROBOT_BODY.EXPLORATION
-  const bodyColor = robot.stopped ? T.red : robot.fault ? T.amber : T.cyan
-
-  useFrame(() => {
-    if (groupRef.current) {
-      groupRef.current.position.set(x, y, z)
-      groupRef.current.rotation.y = heading
-    }
-    if (armRef.current) {
-      const target = robot.armExtended ? 1.2 : 0
-      armRef.current.position.x += (target - armRef.current.position.x) * 0.12
-    }
-  })
-
-  return (
-    <group ref={groupRef}>
-      {/* main chassis */}
-      <mesh castShadow>
-        <boxGeometry args={[dims.halfW * 2, dims.halfH * 2, dims.halfD * 2]} />
-        <meshStandardMaterial color={bodyColor} roughness={0.4} metalness={0.6} emissive={bodyColor} emissiveIntensity={0.15} />
-      </mesh>
-      {/* sensor dome */}
-      <mesh position={[0, dims.halfH + 0.12, 0]}>
-        <sphereGeometry args={[0.15, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-        <meshStandardMaterial color="#c8f0f4" roughness={0.1} metalness={0.3} transparent opacity={0.8} />
-      </mesh>
-      {/* left track */}
-      <mesh position={[-dims.halfW - 0.07, -dims.halfH + 0.06, 0]} castShadow>
-        <boxGeometry args={[0.14, dims.halfH * 0.6, dims.halfD * 1.8]} />
-        <meshStandardMaterial color="#2a3a44" roughness={1} />
-      </mesh>
-      {/* right track */}
-      <mesh position={[dims.halfW + 0.07, -dims.halfH + 0.06, 0]} castShadow>
-        <boxGeometry args={[0.14, dims.halfH * 0.6, dims.halfD * 1.8]} />
-        <meshStandardMaterial color="#2a3a44" roughness={1} />
-      </mesh>
-      {/* manipulator arm — EXPLORATION mode only */}
-      {!compact && (
-        <group position={[0, dims.halfH * 0.5, -dims.halfD]}>
-          <mesh ref={armRef} position={[0, 0, -0.4]}>
-            <boxGeometry args={[0.08, 0.08, 0.8]} />
-            <meshStandardMaterial color={T.cyan} metalness={0.8} roughness={0.2} />
-          </mesh>
-          <mesh position={[0, 0, robot.armExtended ? -1.0 : -0.1]}>
-            <coneGeometry args={[0.07, 0.18, 8]} />
-            <meshStandardMaterial color={T.amber} metalness={0.5} />
-          </mesh>
-        </group>
-      )}
-      {/* glow point light */}
-      <pointLight color={bodyColor} intensity={1.2} distance={3} />
-      {/* HUD label */}
-      <Html center distanceFactor={6} position={[0, dims.halfH + 0.5, 0]} style={{ pointerEvents: 'none' }}>
-        <div style={{ color: bodyColor, fontSize: 10, fontWeight: 700, background: `${T.bg}cc`, padding: '1px 5px', borderRadius: 3, whiteSpace: 'nowrap' }}>
-          RUBBLE-X · {robot.bodyMode}
-        </div>
-      </Html>
-    </group>
-  )
-}
-
-// ---- Explored path ----
-function ExploredPath({ history }: { history: [number, number, number][] }) {
-  if (history.length < 2) return null
-  const points = history.map(([x, y, z]) => new THREE.Vector3(x, y + 0.05, z))
-  return <Line points={points} color={`${T.cyan}80`} lineWidth={1.5} />
-}
-
-// ---- Floor grid ----
-function FloorGrid() {
+// ── Floor, gravel and tactical grid ──
+function Floor() {
+  const gravel = useMemo(() => {
+    const rnd = mulberry32(42)
+    return Array.from({ length: 70 }, () => ({
+      p: [(rnd() - 0.5) * 22, 0.05, (rnd() - 0.5) * 22] as [number, number, number],
+      s: 0.05 + rnd() * 0.11,
+      r: [rnd() * 3, rnd() * 3, rnd() * 3] as [number, number, number],
+    })).filter(g => Math.hypot(g.p[0] + 10, g.p[2] + 9) > 1.8) // keep the spawn pad clear
+  }, [])
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[WORLD_HALF * 2, WORLD_HALF * 2, 24, 24]} />
-        <meshStandardMaterial color="#131e28" roughness={1} />
+        <planeGeometry args={[WORLD_HALF * 2, WORLD_HALF * 2]} />
+        <meshStandardMaterial color="#1d2834" roughness={1} />
       </mesh>
-      <gridHelper args={[WORLD_HALF * 2, 24, T.line, T.line]} position={[0, 0.01, 0]} />
+      <gridHelper args={[WORLD_HALF * 2, 24, '#37506a', '#26384a']} position={[0, 0.012, 0]} />
+      {gravel.map((g, i) => (
+        <mesh key={i} position={g.p} rotation={g.r} scale={g.s} material={concreteDark}>
+          <dodecahedronGeometry args={[1, 0]} />
+        </mesh>
+      ))}
+      {/* spawn pad */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-10, 0.015, -9]}>
+        <ringGeometry args={[1.0, 1.08, 40]} />
+        <meshBasicMaterial color={T.green} transparent opacity={0.6} />
+      </mesh>
     </>
   )
 }
 
-// ---- Keyboard controls (W/A/S/D · Q/E rotate · Space E-stop) ----
-function KeyboardControls({ state: _state }: { state: MissionState }) {
-  const { gl } = useThree()
+// ── Camera presets ──
+function CameraRig({ preset, state }: { preset: CameraPreset; state: MissionState }) {
+  const { camera } = useThree()
+  const controls = useRef<any>(null)
+  const want = useMemo(() => new THREE.Vector3(), [])
+  const look = useMemo(() => new THREE.Vector3(), [])
+  const stateRef = useRef(state)
+  stateRef.current = state
+
   useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-      const key = e.key.toLowerCase()
-      const map: Record<string, () => void> = {
-        w: () => { import('../../simulation/missionStore').then(m => m.store.move('forward')) },
-        s: () => { import('../../simulation/missionStore').then(m => m.store.move('backward')) },
-        a: () => { import('../../simulation/missionStore').then(m => m.store.move('left')) },
-        d: () => { import('../../simulation/missionStore').then(m => m.store.move('right')) },
-        q: () => { import('../../simulation/missionStore').then(m => m.store.rotate('ccw')) },
-        e: () => { import('../../simulation/missionStore').then(m => m.store.rotate('cw')) },
-        ' ': () => { e.preventDefault(); import('../../simulation/missionStore').then(m => m.store.emergencyStop()) },
-      }
-      if (map[key]) { e.preventDefault(); map[key]() }
+    if (preset === 'topdown') camera.up.set(0, 0, -1)
+    else camera.up.set(0, 1, 0)
+    if (preset === 'orbit') {
+      camera.position.set(-6, 9, 14)
+      controls.current?.target.set(0, 0, 0)
+      controls.current?.update()
     }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
-  }, [gl])
-  return null
+  }, [preset, camera])
+
+  useFrame((_, dt) => {
+    if (preset === 'orbit') return
+    const r = stateRef.current.robot
+    const k = 1 - Math.exp(-4 * Math.min(dt, 0.05))
+    if (preset === 'topdown') {
+      want.set(0, 30, 0)
+      look.set(0, 0, 0)
+    } else {
+      const h = r.position.heading
+      const fx = r.deployed ? r.position.x : -10
+      const fz = r.deployed ? r.position.z : -9
+      want.set(fx - Math.sin(h) * 5.5, 3.4, fz + Math.cos(h) * 5.5)
+      look.set(fx + Math.sin(h) * 2, 0.5, fz - Math.cos(h) * 2)
+    }
+    camera.position.lerp(want, k)
+    camera.lookAt(look)
+  })
+
+  return <OrbitControls ref={controls} makeDefault enabled={preset === 'orbit'} minDistance={3} maxDistance={34} maxPolarAngle={Math.PI / 2.05} />
 }
 
-// ---- Scene root ----
-function Scene({ state }: { state: MissionState }) {
-  const detectedBeacons = new Set(state.survivors.map(s => s.id))
+function Scene({ state, preset }: { state: MissionState; preset: CameraPreset }) {
+  const detected = new Set(state.survivors.map(s => s.id))
+  const path = useMemo(
+    () => state.robot.pathHistory.map(([x, , z]) => new THREE.Vector3(x, 0.06, z)),
+    [state.robot.pathHistory],
+  )
   return (
     <>
-      <ambientLight intensity={0.35} />
-      <directionalLight position={[8, 12, 8]} intensity={0.8} castShadow shadow-mapSize={[1024, 1024]} />
-      <pointLight position={[-8, 6, -8]} intensity={0.4} color="#4466ff" />
-      <FloorGrid />
-      {OBSTACLES.map(obs     => <RubbleSlab    key={obs.id}    obs={obs}                               />)}
-      {NARROW_PASSAGES.map(p => <NarrowPassage key={p.id}      passage={p}                             />)}
-      {HAZARD_ZONES.map(hz   => <HazardZone    key={hz.id}     hz={hz}                                 />)}
-      {SURVIVOR_BEACONS.map(b => <SurvivorBeacon key={b.id}    beacon={b} detected={detectedBeacons.has(b.id)} />)}
-      {state.robot.deployed  && <RobotMesh state={state} />}
-      {state.robot.deployed  && <ExploredPath history={state.robot.pathHistory} />}
-      <OrbitControls makeDefault minDistance={3} maxDistance={30} maxPolarAngle={Math.PI / 2.1} />
-      <GizmoHelper alignment="bottom-right" margin={[60, 60]}>
+      <color attach="background" args={[T.bg]} />
+      <fog attach="fog" args={[T.bg, 24, 52]} />
+
+      {/* key + rim + fill lighting */}
+      <ambientLight intensity={0.7} />
+      <hemisphereLight args={['#8fb2d6', '#2a2118', 0.8]} />
+      <directionalLight
+        position={[9, 14, 8]}
+        intensity={1.7}
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+        shadow-camera-left={-16}
+        shadow-camera-right={16}
+        shadow-camera-top={16}
+        shadow-camera-bottom={-16}
+      />
+      <directionalLight position={[-9, 6, -12]} intensity={0.9} color={T.cyan} />
+      <pointLight position={[8, 2.5, -2]} intensity={0.5} color={T.amber} distance={14} />
+
+      <Environment resolution={64} frames={1}>
+        <Lightformer form="rect" intensity={4} position={[0, 6, -6]} scale={[12, 2, 1]} color="#cfe8ff" />
+        <Lightformer form="rect" intensity={2.4} position={[-6, 3, 4]} scale={[6, 3, 1]} color={T.cyan} />
+        <Lightformer form="rect" intensity={1.8} position={[6, 2, 4]} scale={[6, 3, 1]} color={T.amber} />
+      </Environment>
+
+      <Floor />
+      {OBSTACLES.map((o, i) => <RubbleSlab key={o.id} obs={o} index={i} />)}
+      {BEAMS.map(b => <FracturedBeam key={b.id} beam={b} />)}
+      {NARROW_PASSAGES.map(p => <NarrowPassage key={p.id} passage={p} />)}
+      {HAZARD_ZONES.map(hz => <HazardZone key={hz.id} hz={hz} />)}
+      {SURVIVOR_BEACONS.map(b => <SurvivorBeacon key={b.id} beacon={b} detected={detected.has(b.id)} />)}
+
+      {state.robot.deployed && <RobotMesh state={state} />}
+      {state.robot.deployed && path.length > 1 && <Line points={path} color={T.cyan} lineWidth={1.5} transparent opacity={0.55} />}
+
+      <CameraRig preset={preset} state={state} />
+      <GizmoHelper alignment="bottom-right" margin={[56, 56]}>
         <GizmoViewport />
       </GizmoHelper>
-      <KeyboardControls state={state} />
     </>
   )
 }
 
-// ---- Public export ----
+const PRESETS: { id: CameraPreset; label: string; Icon: typeof Orbit }[] = [
+  { id: 'follow', label: 'Follow Robot', Icon: Crosshair },
+  { id: 'orbit', label: 'Tactical Orbit', Icon: Orbit },
+  { id: 'topdown', label: 'Top-Down Map', Icon: MapIcon },
+]
+
 export default function RescueViewport3D({ state }: { state: MissionState }) {
+  const [preset, setPreset] = useState<CameraPreset>('orbit')
   return (
-    <div style={{ width: '100%', height: '100%', background: T.bg, borderRadius: 8, overflow: 'hidden', position: 'relative' }}>
-      <Canvas
-        shadows
-        camera={{ position: [-5, 10, 14], fov: 52 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}
-      >
+    <div style={{ width: '100%', height: '100%', background: T.bg, position: 'relative', overflow: 'hidden' }}>
+      <Canvas shadows camera={{ position: [-6, 9, 14], fov: 50 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
         <Suspense fallback={null}>
-          <Scene state={state} />
+          <Scene state={state} preset={preset} />
         </Suspense>
       </Canvas>
 
-      {/* overlay badges */}
-      <div style={{ position: 'absolute', top: 10, left: 12, display: 'flex', gap: 7, flexWrap: 'wrap', pointerEvents: 'none' }}>
-        <span style={{ fontSize: 10, border: `1px solid ${T.green}55`, borderRadius: 99, padding: '3px 8px', color: T.green, background: `${T.bg}cc` }}>
+      {/* top-left badges */}
+      <div style={{ position: 'absolute', top: 10, left: 12, display: 'flex', gap: 6, flexWrap: 'wrap', pointerEvents: 'none', maxWidth: 'calc(100% - 200px)' }}>
+        <span style={{ fontSize: 10, border: `1px solid ${T.green}55`, borderRadius: 4, padding: '2px 7px', color: T.green, background: `${T.bg}cc`, fontWeight: 600 }}>
           ● ENVIRONMENT SIMULATED
         </span>
-        <span style={{ fontSize: 10, border: `1px solid ${T.line}`, borderRadius: 99, padding: '3px 8px', color: T.muted, background: `${T.bg}cc` }}>
-          W/A/S/D MOVE · Q/E ROTATE · SPACE E-STOP
+        <span style={{ fontSize: 10, border: `1px solid ${T.line}`, borderRadius: 4, padding: '2px 7px', color: T.muted, background: `${T.bg}cc` }}>
+          W/S MOVE · A/D TURN · Q/E STRAFE · SPACE E-STOP
         </span>
       </div>
 
+      {/* camera presets */}
+      <div style={{ position: 'absolute', top: 10, right: 12, display: 'flex', gap: 4 }}>
+        {PRESETS.map(({ id, label, Icon }) => {
+          const active = preset === id
+          return (
+            <button
+              key={id}
+              onClick={() => setPreset(id)}
+              title={label}
+              aria-pressed={active}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10, fontWeight: 600,
+                padding: '4px 8px', borderRadius: 4, cursor: 'pointer',
+                color: active ? T.cyan : T.muted,
+                background: active ? `${T.cyan}1a` : `${T.bg}cc`,
+                border: `1px solid ${active ? `${T.cyan}66` : T.line}`,
+              }}
+            >
+              <Icon size={12} strokeWidth={2} />
+              <span className="hidden md:inline">{label}</span>
+            </button>
+          )
+        })}
+      </div>
+
       {/* legend */}
-      <div style={{ position: 'absolute', bottom: 10, left: 12, display: 'flex', gap: 12, background: `${T.bg}dd`, padding: '5px 10px', border: `1px solid ${T.line}`, borderRadius: 6, fontSize: 10, color: T.muted, pointerEvents: 'none', flexWrap: 'wrap' }}>
-        <span style={{ color: '#4a5a65' }}>▰ RUBBLE</span>
-        <span style={{ color: '#c0683a' }}>▰ UNSTABLE</span>
-        <span style={{ color: T.cyan  }}>● ROBOT</span>
+      <div style={{ position: 'absolute', bottom: 10, left: 12, display: 'flex', gap: 10, background: `${T.bg}dd`, padding: '4px 9px', border: `1px solid ${T.line}`, borderRadius: 4, fontSize: 10, color: T.muted, pointerEvents: 'none', flexWrap: 'wrap', maxWidth: 'calc(100% - 110px)' }}>
+        <span style={{ color: '#7b8792' }}>▰ RUBBLE</span>
+        <span style={{ color: '#a8704a' }}>▰ UNSTABLE</span>
+        <span style={{ color: T.cyan }}>● ROBOT / PATH</span>
         <span style={{ color: T.amber }}>◆ POSSIBLE SURVIVOR</span>
-        <span style={{ color: T.red   }}>▲ HAZARD</span>
+        <span style={{ color: T.red }}>▲ HAZARD</span>
       </div>
     </div>
   )

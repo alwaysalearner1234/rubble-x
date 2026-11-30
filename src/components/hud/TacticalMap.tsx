@@ -1,5 +1,6 @@
 import { useRef, useEffect } from 'react'
 import type { MissionState } from '../../types/rubblex'
+import { PanelHeader, StatusChip } from './ds'
 import { OBSTACLES, HAZARD_ZONES, SURVIVOR_BEACONS, WORLD_HALF } from '../../simulation/worldConfig'
 
 interface Props { state: MissionState }
@@ -94,11 +95,8 @@ export default function TacticalMap({ state }: Props) {
   }, [state])
 
   return (
-    <section className="bg-panel border border-line rounded-xl overflow-hidden">
-      <div className="flex justify-between items-center px-4 py-3 border-b border-line">
-        <h2 className="text-[11px] font-semibold tracking-[1.4px] uppercase">05 / Search and Rescue Map</h2>
-        <span className="text-[10px] border border-cyan/30 rounded px-2 py-0.5 text-cyan">SECTOR 04</span>
-      </div>
+    <section className="glass-panel overflow-hidden">
+      <PanelHeader section="01" title="Tactical Map" right={<><StatusChip variant="simulated" label="SIMULATED" /><span className="text-[10px] text-muted readout">SECTOR 04</span></>} />
       <div className="p-3">
         <canvas
           ref={canvasRef}

@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "name": "RUBBLE-X Safety and Build Check",
+  "description": "On save of any src TypeScript file, verify SIMULATED markers, human-in-the-loop gating and scope guardrails, then run the tests and the build.",
+  "version": "1",
+  "when": {
+    "type": "fileEdited",
+    "patterns": ["src/**/*.ts", "src/**/*.tsx"]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "A source file in RUBBLE-X changed. Check these safety rules against the saved file and anything it touches, and fix violations without changing unrelated behaviour.\n\n1. SIMULATED markers: every UI surface that shows telemetry, sensor, survivor-confidence, medical, AI or report data carries a SIMULATED, SIM or PROTOTYPE marker. The footer disclaimer stays visible.\n2. Human-in-the-loop: loose-debris clearance (DEBRIS_CLEARANCE) and first-aid delivery (FIRST_AID_DELIVERY) may only execute inside MissionStore.confirmApproval(true). Nothing else may set gripperExtended to true, increment debrisClearedCount, or set suppliesDelivered to true. confirmApproval must do nothing when no request is pending. Emergency stop and faults must auto-reject a pending request.\n3. Scope: debris copy says loose, non-structural debris only. Medical copy says first-aid only, with no surgical action, and patient indicators carry the label 'Simulated Telemetry — Not a Medical Diagnosis'.\n4. Confidence: survivor confidence stays clamped to [0, 100], is capped below certainty, and never lets NaN reach a gauge.\n5. Emergency stop: velocity is exactly 0 after a stop in every operating mode, and motion actions are rejected until release.\n6. Architecture: files under src/simulation and src/sensors import no React and no DOM APIs.\n7. Design tokens: colours come from the Figma palette in .kiro/steering/tech.md. A status is never colour alone, it pairs a Lucide icon with an uppercase label.\n\nThen run `npm test` and `npm run build`. Both must exit with code 0. If either fails, fix the cause and re-run. Report only what failed and what you changed."
+  }
+}

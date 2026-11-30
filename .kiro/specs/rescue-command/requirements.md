@@ -1,71 +1,75 @@
-# Feature: RUBBLE-X Rescue Command MVP
+# Feature: RUBBLE-X Rescue Command
 
 ## Overview
-Deliver a browser-based command interface that demonstrates the core operator workflow for a simulated earthquake search-and-rescue robot.
+A browser-based command interface for a simulated earthquake search-and-rescue robot. All behaviour, data and AI text are simulated.
 
 ## Requirements
 
-### R1 — Launch and understand the simulation
-**User story:** As a judge or operator, I want to open the app and understand that I am interacting with a simulation.
+### R1 Launch and understand the simulation
+- The app loads in a modern browser (`npm run dev` / `npm run build`).
+- The header shows `/logo.png`, "RUBBLE-X Rescue Command System" and a global `SIMULATED / PROTOTYPE` badge.
+- A footer disclaimer states that movement, telemetry, sensors, medical indicators and module operations are simulated.
 
-Acceptance criteria:
-- The app loads in a modern browser without a build step.
-- The interface identifies the project as RUBBLE-X Rescue Command.
-- Simulated behavior and data are disclosed in the UI or README.
+### R2 Observe the rubble environment (3D)
+- A React Three Fiber scene shows concrete slabs, fractured beams, a low-clearance tunnel, unstable debris, hazard perimeter rings, a survivor thermal/acoustic beacon, a tactical grid, and directional plus rim lighting.
+- Camera presets: Follow Robot, Tactical Orbit, Top-Down Map.
+- The explored path is drawn as a trajectory.
 
-### R2 — Observe the rubble environment
-**User story:** As an operator, I want to see the robot in a rubble environment.
+### R3 Control simulated movement
+- `W/S` move, `A/D` turn, `Q/E` strafe, plus on-screen buttons.
+- Movement speed depends on operating mode. Obstacles block movement and the block is logged.
+- Movement is rejected while transforming, stopped, faulted or undeployed.
 
-Acceptance criteria:
-- The environment displays obstacles and traversable space.
-- The robot's current position is visible.
-- The operator can distinguish the robot from obstacles and markers.
+### R4 Operating modes and transformation
+- Modes: `CRAWLING` (alternating tripod gait), `ADAPTIVE` (low crouched profile, wide leg splay), `TRANSFORMING`, `SPHERICAL` (armoured rolling sphere).
+- Transform to Sphere / Unfold to Hexapod takes about 3 seconds and updates `transformationProgress` (0–100) with five stages:
+  0–20 Stabilizing Chassis, 20–45 Folding Six Legs Inward, 45–70 Stowing Articulated Joints, 70–90 Closing Segmented Armor Shells, 90–100 Engaging Mechanical Locks.
+- The transform can be reversed mid-way. The pod must be `DETACHED` before transforming.
+- One hierarchical rig is animated with nested pivots. Meshes are never swapped.
 
-### R3 — Control simulated movement
-**User story:** As an operator, I want to move the simulated robot.
+### R5 Robot rig
+- Brushed dark-titanium chassis, cyan sensor turret and beacon ring, rear magnetic module bay.
+- Six legs (3 left, 3 right), each with coxa, femur and tibia pivots, metallic joints and rubber foot pads.
+- Six hinged curved shell panels and emissive lock rings.
+- Pod rendering: `MEDICAL POD` Emerald, `DEBRIS GRIPPER POD` Amber, `DETACHED` empty bracket.
 
-Acceptance criteria:
-- Movement can be triggered using on-screen controls and supported keyboard controls.
-- Movement updates the displayed robot position.
-- The robot does not pass through obstacles where collision handling is implemented.
-- The interface exposes the robot's current mode/state.
+### R6 Sensors and survivor confidence
+- Optical, Thermal (°C), Acoustic (dB), Gas CO₂ (ppm) and LiDAR (m) react to proximity to the survivor, obstacles and hazards. Each card carries a `SIMULATED` pill.
+- Survivor Confidence is a number in [0, 100], capped below certainty, shown as a gauge with modality tags (`THERMAL`, `ACOUSTIC`, `CO₂`).
+- Unavailable or invalid data is shown as `ERROR` / `NO SIGNAL`. A Comms Loss fault degrades optical and acoustic feeds.
 
-### R4 — Demonstrate compact and extended modes
-**User story:** As an operator, I want to switch between compact and extended configurations.
+### R7 Rescue operations (loose debris only)
+- Debris clearance requires: deployed, not stopped or faulted, `DEBRIS GRIPPER POD` docked, mode `CRAWLING` or `ADAPTIVE`.
+- It runs only after the Human-in-the-Loop Approval Modal is approved. The scope is loose, non-structural debris only.
 
-Acceptance criteria:
-- The interface offers a compact/extended mode control.
-- The current mode is visibly indicated.
-- The UI describes this as a simulated configuration change, not a physically proven ability to fit through arbitrary gaps.
+### R8 Medical reachback (non-surgical)
+- Unlocks when survivor confidence reaches the elevated threshold (50).
+- Shows simulated visual triage labelled `Simulated Telemetry — Not a Medical Diagnosis`.
+- `Connect Doctor Relay` toggles a simulated audio/video triage link. It drops on Comms Loss.
+- `Deliver First-Aid Supplies` requires `MEDICAL POD` docked and operator approval. Strictly first-aid kit deployment.
 
-### R5 — Run a simulated sensor scan
-**User story:** As an operator, I want to scan an area and receive a possible-survivor alert.
+### R9 Safety
+- Emergency Stop (`SPACE` or button) sets velocity to 0 immediately in all four modes, blocks motion actions until release, halts transformation, and auto-rejects any pending approval.
+- `SPACE` toggles stop and release. The button reads `EMERGENCY STOP [SPACE]` and then `STOP ENGAGED - RELEASE [SPACE]`.
+- Motor Fault and Comms Loss can be triggered from the UI. Both stop the robot.
+- Approval modal: amber `1px` border, `APPROVAL REQUIRED` chip, risk summary, survivor confidence callout, `Reject` and `Approve and execute`.
 
-Acceptance criteria:
-- The operator can trigger a scan.
-- The app displays a scan event and a possible-survivor marker when the demo scenario calls for one.
-- Any confidence value is explicitly illustrative and not a validated probability.
-- The event log records the scan.
+### R10 Navigation
+- View filters: All Command, 01 Mission Control, 02 Robot & Transform, 03 Sensors & Detection, 04 Rescue Ops, 05 Medical Reachback, 06 Mission Report.
+- Scope guardrails are always visible: Simulated prototype, loose non-structural debris only, first-aid reachback only (no surgery).
 
-### R6 — Provide operator safety control
-**User story:** As an operator, I want to stop the simulated robot immediately.
+### R11 Mission report
+- `Generate Mission Report` compiles: duration, distance, area mapped, mode and pod history, survivor coordinates and confidence, medical actions, loose-debris interventions, and the human approval audit log.
+- `Copy Summary`, `Copy JSON` and `Download JSON`. Every export is marked simulated.
 
-Acceptance criteria:
-- An emergency-stop control is easy to locate.
-- Activating it prevents further simulated movement until reset or release according to the implemented interaction.
-- The UI visibly indicates the stopped state.
-- The README explains that this is a software simulation control, not a certified physical emergency-stop system.
+### R12 Design system
+- Inter with tabular numerals for telemetry. Figma tokens and radii as defined in `tech.md`. Status chips pair an icon with an uppercase label.
+- `EXPLORED %` uses Cyan `MAPPING`, never red `CRITICAL`.
 
-### R7 — Display mission status
-**User story:** As an operator, I want to understand robot and mission status.
-
-Acceptance criteria:
-- The interface displays available telemetry and event history.
-- Mock values are labelled as simulated.
-- The interface does not imply live hardware connectivity.
+### R13 Verification
+- `npm test` runs property-based safety tests. `npm run build` type-checks and bundles with exit code 0.
+- A Kiro hook re-checks safety markers and the build when `src/**/*.{ts,tsx}` is saved.
 
 ## Quality requirements
-- Core interactions work without a network connection.
-- No secrets or API keys are committed.
-- The app remains usable on a typical laptop browser.
-- Errors and stopped states are visually apparent.
+- Core interactions work offline. No secrets or API keys are committed.
+- Errors, stopped states and faults are visually apparent.

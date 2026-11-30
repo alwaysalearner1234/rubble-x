@@ -1,100 +1,112 @@
-import { AlertTriangle, Hand, User, CheckCircle, XCircle } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { AlertTriangle, CheckCircle, Hand, ShieldCheck, User, XCircle } from 'lucide-react'
 import type { MissionState } from '../../types/rubblex'
 import { store } from '../../simulation/missionStore'
-import { StatusChip } from './ds'
+import { C, StatusChip } from './ds'
+import { MiniBar } from './gauges'
 
-interface Props { state: MissionState }
+const COPY = {
+  DEBRIS_CLEARANCE: {
+    title: 'Loose Debris Clearance',
+    risk: 'Clearing loose debris can shift neighbouring material. Only loose, non-structural debris is in scope. The robot never lifts load-bearing or structural elements.',
+  },
+  FIRST_AID_DELIVERY: {
+    title: 'First-Aid Supply Delivery',
+    risk: 'Deploys a first-aid kit from the MEDICAL POD only. No surgical action and no diagnosis. A qualified professional must direct any care.',
+  },
+} as const
 
-export default function ConfirmationModal({ state }: Props) {
-  const { debrisRequest, medicalReachback, ai } = state
-  if (!debrisRequest.pending) return null
+/** Human-in-the-Loop approval modal. Nothing executes until the operator approves here. */
+export default function ConfirmationModal({ state }: { state: MissionState }) {
+  const req = state.approvalRequest
+  const rejectRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (req.pending) rejectRef.current?.focus() // default focus on the safe choice
+  }, [req.pending])
 
-  // Route approval to the right store method
-  const isSupplyDelivery = medicalReachback.supplyDeliveryRequest.pending
-  const handleApprove = () => isSupplyDelivery ? store.confirmSupplyDelivery(true)  : store.confirmDebrisAction(true)
-  const handleReject  = () => isSupplyDelivery ? store.confirmSupplyDelivery(false) : store.confirmDebrisAction(false)
-
-  const pct = Math.round(ai.survivorConfidence * 100)
+  if (!req.pending || !req.kind) return null
+  const copy = COPY[req.kind]
+  const pct = state.ai.survivorConfidence
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      style={{ background: 'rgba(5,10,16,0.88)', backdropFilter: 'blur(4px)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: 'rgba(5,10,16,0.78)', backdropFilter: 'blur(10px)' }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="approval-title"
     >
-      {/* modal — 1px solid #F59E0B border per Figma spec */}
       <div
-        className="bg-panel rounded-[12px] max-w-[480px] w-full mx-4 overflow-hidden"
-        style={{
-          border: '1px solid #F59E0B',
-          boxShadow: '0 0 48px rgba(245,158,11,0.15), 0 24px 48px rgba(0,0,0,0.5)',
-        }}
+        className="modal-in bg-[#111922]/90 backdrop-blur-xl ring-1 ring-inset ring-white/5 rounded-[12px] max-w-[500px] w-full overflow-hidden"
+        style={{ border: '1px solid #F59E0B', boxShadow: '0 0 56px rgba(245,158,11,0.18), 0 8px 32px rgba(0,0,0,0.6)' }}
       >
-        {/* header */}
         <div className="px-5 py-4 border-b border-line flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 mb-1">
-              <AlertTriangle size={16} strokeWidth={2} className="text-amber shrink-0" />
-              <h3 className="text-amber font-bold tracking-[1.6px] text-[13px] uppercase">
-                Human-in-the-Loop Confirmation
+              <AlertTriangle size={18} strokeWidth={2} className="text-amber shrink-0" />
+              <h3 id="approval-title" className="text-amber font-bold tracking-[1.4px] text-[13px] uppercase">
+                {copy.title}
               </h3>
             </div>
-            <p className="text-[10px] text-muted tracking-widest uppercase">Operator approval required before proceeding</p>
+            <p className="text-[10px] text-muted tracking-widest uppercase">Human-in-the-loop · simulated prototype</p>
           </div>
           <StatusChip variant="warning" Icon={Hand} label="APPROVAL REQUIRED" size="md" />
         </div>
 
         <div className="px-5 py-4 space-y-3">
-          {/* action description */}
-          <p className="text-rx-text text-[13px] leading-relaxed">{debrisRequest.description}</p>
+          <p className="text-rx-text text-[13px] leading-relaxed">{req.description}</p>
 
-          {/* risk warning summary */}
-          <div className="bg-panel2 border border-line rounded-[8px] p-3 space-y-1">
+          <div className="glass-card p-3">
             <div className="flex items-center gap-2 mb-1">
-              <AlertTriangle size={13} strokeWidth={2} className="text-amber" />
-              <strong className="text-amber text-[11px] uppercase tracking-wide">Risk Warning</strong>
+              <AlertTriangle size={14} strokeWidth={2} className="text-amber" />
+              <strong className="text-amber text-[11px] uppercase tracking-wide">Risk warning</strong>
             </div>
-            <p className="text-[11px] text-muted">
-              Debris manipulation must be approved by a qualified rescue professional.
-              This simulation does not validate physical access, structural stability, or safety.
-            </p>
-            <p className="text-[11px] text-muted">
-              Principle: Human operators remain in control of all consequential actions.
-            </p>
+            <p className="text-[11px] text-muted">{copy.risk}</p>
+            <p className="text-[11px] text-muted mt-1">This simulation does not validate access, structural stability or safety.</p>
           </div>
 
-          {/* survivor confidence callout */}
-          {pct > 0 && (
-            <div
-              className="rounded-[8px] p-3 flex items-center gap-3"
-              style={{ background: '#1e1a0f', border: '1px solid rgba(245,158,11,0.3)' }}
-            >
-              <User size={20} strokeWidth={1.5} className="text-amber shrink-0" />
+          <div className="grid grid-cols-2 gap-2">
+            <div className="glass-card p-2.5 flex items-start gap-2">
+              <ShieldCheck size={14} strokeWidth={2} className="text-green shrink-0 mt-0.5" />
               <div>
-                <span className="text-[10px] text-muted uppercase tracking-widest block">Simulated survivor confidence</span>
-                <span className="text-amber text-[22px] font-bold tabular">{pct}%</span>
-                <span className="text-muted text-[10px] ml-1">— ILLUSTRATIVE ONLY</span>
+                <span className="block text-[9px] text-muted uppercase tracking-widest">Scope</span>
+                <span className="text-[11px] text-rx-text font-semibold">{req.kind === 'DEBRIS_CLEARANCE' ? 'Loose, non-structural debris only' : 'First-aid kit only · no surgery'}</span>
               </div>
             </div>
-          )}
-        </div>
+            <div className="glass-card p-2.5 flex items-start gap-2">
+              <Hand size={14} strokeWidth={2} className="text-amber shrink-0 mt-0.5" />
+              <div>
+                <span className="block text-[9px] text-muted uppercase tracking-widest">Authority</span>
+                <span className="text-[11px] text-rx-text font-semibold">Operator approval required</span>
+              </div>
+            </div>
+          </div>
 
-        {/* actions */}
+          <div className="rounded-[8px] p-3 flex items-center gap-3 bg-amber/5 border border-amber/30">
+            <User size={20} strokeWidth={1.5} className="text-amber shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[10px] text-muted uppercase tracking-widest">Simulated survivor confidence</span>
+                <span className="readout text-amber text-[20px] font-bold">{pct}%</span>
+              </div>
+              <MiniBar value={pct} color={C.amber} label="ILLUSTRATIVE ONLY · NOT A PROBABILITY" />
+            </div>
+          </div>
+        </div>
         <div className="px-5 py-4 border-t border-line flex gap-3">
-          {/* secondary Reject */}
           <button
+            ref={rejectRef}
             className="flex-1 inline-flex items-center justify-center gap-2 border border-line bg-panel2 text-muted rounded-[8px] px-4 py-2.5 text-[12px] font-semibold hover:border-red hover:text-red transition-colors"
-            onClick={handleReject}
+            onClick={() => store.confirmApproval(false)}
           >
-            <XCircle size={14} strokeWidth={2} />
+            <XCircle size={16} strokeWidth={2} />
             Reject
           </button>
-
-          {/* solid amber Approve */}
           <button
             className="flex-1 inline-flex items-center justify-center gap-2 border border-amber bg-amber text-[#1b1208] rounded-[8px] px-4 py-2.5 text-[12px] font-bold hover:opacity-90 transition-opacity"
-            onClick={handleApprove}
+            onClick={() => store.confirmApproval(true)}
           >
-            <CheckCircle size={14} strokeWidth={2} />
+            <CheckCircle size={16} strokeWidth={2} />
             Approve and execute
           </button>
         </div>
