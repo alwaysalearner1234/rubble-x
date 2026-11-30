@@ -1,0 +1,49 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.11 Record a short demo showing the actual working build and disclose simulated behavior.": [
+      {
+        "executionId": "8f06ff03-da82-42bb-80a0-5084dd6ff1c1",
+        "chatSessionId": "sess_d551fccf-9651-42c6-a22b-3971fbee659d",
+        "timestamp": 1796065353745
+      },
+      {
+        "executionId": "8f06ff03-da82-42bb-80a0-5084dd6ff1c1",
+        "chatSessionId": "sess_d551fccf-9651-42c6-a22b-3971fbee659d",
+        "timestamp": 1796065369814
+      },
+      {
+        "executionId": "8f06ff03-da82-42bb-80a0-5084dd6ff1c1",
+        "chatSessionId": "sess_d551fccf-9651-42c6-a22b-3971fbee659d",
+        "timestamp": 1796065520702
+      },
+      {
+        "executionId": "9af50c80-da3d-4596-922f-6e7623006b17",
+        "chatSessionId": "sess_dc17e25b-23fb-4d2e-bf89-8167ac1ecbd4",
+        "timestamp": 1796065546548
+      }
+    ],
+    "3.9 Visual polish pass on a real GPU. Checked only in software-rendered headless Edge.": [
+      {
+        "executionId": "8f06ff03-da82-42bb-80a0-5084dd6ff1c1",
+        "chatSessionId": "sess_d551fccf-9651-42c6-a22b-3971fbee659d",
+        "timestamp": 1796065354375
+      },
+      {
+        "executionId": "8f06ff03-da82-42bb-80a0-5084dd6ff1c1",
+        "chatSessionId": "sess_d551fccf-9651-42c6-a22b-3971fbee659d",
+        "timestamp": 1796065370398
+      },
+      {
+        "executionId": "8f06ff03-da82-42bb-80a0-5084dd6ff1c1",
+        "chatSessionId": "sess_d551fccf-9651-42c6-a22b-3971fbee659d",
+        "timestamp": 1796065521051
+      },
+      {
+        "executionId": "9af50c80-da3d-4596-922f-6e7623006b17",
+        "chatSessionId": "sess_dc17e25b-23fb-4d2e-bf89-8167ac1ecbd4",
+        "timestamp": 1796065547150
+      }
+    ]
+  }
+}

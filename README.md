@@ -59,7 +59,7 @@ The original standalone `index.html` prototype is in git history (commit `5e2745
 ## Not done
 
 - No browser end-to-end test. Tests cover logic only. The 3D visuals were checked by hand in headless Edge, not by an automated test.
-- No demo recording yet.
+- No demo recording yet. A shot list with the required simulation disclosure is in [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md). A person still has to record it.
 
 ## License
 
