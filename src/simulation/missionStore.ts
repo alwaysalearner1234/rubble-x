@@ -3,18 +3,19 @@
 // Every value is SIMULATED. No real robot, sensor or patient.
 // ============================================================
 import type {
-  ApprovalKind, ApprovalRecord, FaultTrigger, MedicalReachback, MissionEvent, MissionPhase,
+  ActionStatus, ApprovalKind, ApprovalRecord, ApprovalRequest, FaultTrigger, FieldAction, MedicalReachback, MissionEvent, MissionPhase,
   MissionReport, MissionState, ModulePod, OperatingMode, RobotState, SurvivorSignal,
 } from '../types/rubblex'
 import { SPAWN_POSITION, SURVIVOR_BEACONS } from './worldConfig'
 import { MODE_SPEED, TURN_RATE, advanceTransformation, bodyModeFor, clamp } from './robotMode'
 import {
-  applyEmergencyStop, canDockModule, canMove, canRequestDebrisClearance, canRequestFirstAid,
-  isHexapodMode, isOperational,
+  activeAction, applyEmergencyStop, canDockModule, canExecute, canMove, canRequestDebrisClearance,
+  canRequestFirstAid, distanceToTarget, isHexapodMode, isOperational, selectedTarget,
 } from './safety'
-import { collidesWithObstacle, inHazard } from './worldQueries'
+import { collidesWithObstacle, inHazard, remainingDebris } from './worldQueries'
 import {
-  ELEVATED_CONFIDENCE_PCT, SIGNAL_CONFIDENCE_PCT, computeSensorBundle, computeSurvivorConfidence, idleSensors,
+  ELEVATED_CONFIDENCE_PCT, SIGNAL_CONFIDENCE_PCT, computeSensorBundle, computeSurvivorConfidence,
+  holdSensorsOnCommsLoss, idleSensors,
 } from '../sensors/sensorModel'
 import { buildIntelligence } from '../sensors/intelligence'
 import { buildMissionReport } from './report'
@@ -25,6 +26,9 @@ export type MoveDir = 'forward' | 'backward' | 'strafeLeft' | 'strafeRight'
 const MAX_EVENTS = 80
 const SENSE_INTERVAL_MS = 1000
 const VELOCITY_HOLD_MS = 250
+/** Simulated time for one clearance or delivery attempt. */
+export const ACTION_DURATION_MS = 2500
+const NO_REQUEST: ApprovalRequest = { pending: false, kind: null, description: '', actionId: null }
 
 function makeRobot(): RobotState {
   return {
@@ -78,12 +82,15 @@ export function initialState(now = Date.now()): MissionState {
     events: [{ id: 'init', timestamp: now, message: 'System ready (simulation). Awaiting deployment.', level: 'info' }],
     missionPhase: 'STANDBY',
     missionProgress: 0,
-    approvalRequest: { pending: false, kind: null, description: '' },
+    approvalRequest: NO_REQUEST,
     approvalLog: [],
     moduleBay: { docked: 'DETACHED', dockingAt: null },
     medicalReachback: makeMedical(),
     deploymentStartedAt: null,
-    debrisClearedCount: 0,
+    actions: [],
+    selectedDebrisId: null,
+    selectedDropPointId: null,
+    clearedDebrisIds: [],
     modeHistory: [],
     podHistory: [],
     medicalActions: [],
@@ -98,14 +105,89 @@ function withEvent(events: MissionEvent[], message: string, level: MissionEvent[
 }
 
 let recCounter = 0
-function makeRecord(kind: ApprovalKind, action: string, approved: boolean, note: string, now = Date.now()): ApprovalRecord {
+function makeRecord(action: FieldAction, approved: boolean, note: string, now: number): ApprovalRecord {
   recCounter += 1
-  return { id: `apr-${now}-${recCounter}`, timestamp: now, kind, action, approved, note }
+  return {
+    id: `apr-${now}-${recCounter}`,
+    timestamp: now,
+    actionId: action.id,
+    targetId: action.target.id,
+    kind: action.target.kind,
+    action: describe(action),
+    approved,
+    note,
+  }
 }
 
 const ACTION_LABEL: Record<ApprovalKind, string> = {
   DEBRIS_CLEARANCE: 'Loose, non-structural debris clearance (DEBRIS GRIPPER POD)',
   FIRST_AID_DELIVERY: 'First-aid supply delivery (MEDICAL POD)',
+}
+
+const describe = (a: FieldAction) => `${ACTION_LABEL[a.target.kind]}: ${a.target.label} (${a.target.id})`
+
+let actionCounter = 0
+
+/** Move an action to a new status and record it in the action's history. */
+function advance(s: MissionState, id: string, status: ActionStatus, note: string, now: number): MissionState {
+  return {
+    ...s,
+    actions: s.actions.map(a => (a.id === id ? { ...a, status, history: [...a.history, { status, at: now, note }] } : a)),
+  }
+}
+
+function logMedical(s: MissionState, action: FieldAction, text: string, now: number): MissionState {
+  if (action.target.kind !== 'FIRST_AID_DELIVERY') return s
+  return { ...s, medicalActions: [...s.medicalActions, `${iso(now)} ${text}`] }
+}
+
+/** End an approved action without completing it. The approval record is kept. */
+function failActive(s: MissionState, reason: string, now: number): MissionState {
+  const action = activeAction(s)
+  if (!action) return s
+  const note = action.status === 'ATTEMPTED' ? `Attempt failed: ${reason}` : `Not attempted: ${reason}`
+  const next = logMedical(advance(s, action.id, 'FAILED', note, now), action, `First-aid delivery to ${action.target.id} not completed. ${note} (simulated)`, now)
+  return { ...next, events: withEvent(next.events, `NOT COMPLETED: ${describe(action)}. ${note}`, 'danger', now) }
+}
+
+/** Start, continue or finish the approved action. Conditions are checked again on every step. */
+function stepAction(s: MissionState, dtMs: number, now: number): MissionState {
+  const action = activeAction(s)
+  if (!action) return s
+  const { target } = action
+  const gate = canExecute(s, target)
+  if (!gate.ok) return failActive(s, gate.reason, now)
+
+  if (action.status === 'APPROVED') {
+    const started = logMedical(advance(s, action.id, 'ATTEMPTED', 'Robot started the attempt', now), action, `First-aid delivery to ${target.id} attempted (simulated)`, now)
+    return {
+      ...started,
+      robot: target.kind === 'DEBRIS_CLEARANCE' ? { ...s.robot, gripperExtended: true } : s.robot,
+      events: withEvent(started.events, `Attempting: ${describe(action)}.`, 'info', now),
+    }
+  }
+
+  const elapsedMs = action.elapsedMs + (Number.isFinite(dtMs) ? Math.max(0, dtMs) : 0)
+  const progressed: MissionState = { ...s, actions: s.actions.map(a => (a.id === action.id ? { ...a, elapsedMs } : a)) }
+  if (elapsedMs < ACTION_DURATION_MS) return progressed
+
+  if (target.kind === 'DEBRIS_CLEARANCE') {
+    const note = `${target.id} removed from the simulated area`
+    const done = advance(progressed, action.id, 'COMPLETED', note, now)
+    return {
+      ...done,
+      clearedDebrisIds: [...done.clearedDebrisIds, target.id],
+      selectedDebrisId: done.selectedDebrisId === target.id ? null : done.selectedDebrisId,
+      events: withEvent(done.events, `Completed: ${note}.`, 'success', now),
+    }
+  }
+  const note = `Kit released ${distanceToTarget(s, target).toFixed(1)} m from ${target.id}`
+  const done = logMedical(advance(progressed, action.id, 'COMPLETED', note, now), action, `${note}. Delivery completed (simulated)`, now)
+  return {
+    ...done,
+    medicalReachback: { ...done.medicalReachback, suppliesDelivered: true },
+    events: withEvent(done.events, `Completed: ${note} (simulated).`, 'success', now),
+  }
 }
 
 function phaseFor(s: MissionState): MissionPhase {
@@ -141,28 +223,28 @@ export class MissionStore {
 
   /** Recompute sensors, advisory text, link and the medical unlock from the robot position. */
   private derive(s: MissionState, now: number): MissionState {
-    if (!s.robot.deployed) return { ...s, missionPhase: phaseFor(s) }
     const commsLost = s.robot.fault === 'COMMS_LOSS'
-    const { sensors, inputs } = computeSensorBundle(s.robot.position, now, { commsLost })
-    const confidence = computeSurvivorConfidence(inputs)
-    const ai = buildIntelligence(sensors, confidence, s.robot.operatingMode, now)
-
     const fromSpawn = Math.hypot(s.robot.position.x - SPAWN_POSITION[0], s.robot.position.z - SPAWN_POSITION[2])
     const linkQuality = commsLost ? 0 : Math.round(clamp(100 - fromSpawn * 2.2, 20, 100))
+    const robot = { ...s.robot, linkQuality }
+    if (!robot.deployed) return { ...s, robot, missionPhase: phaseFor(s) }
+    // No data arrives without a link, so keep the last readings and advice instead of making new ones.
+    if (commsLost) return { ...s, robot, sensors: holdSensorsOnCommsLoss(s.sensors), missionPhase: phaseFor(s) }
+
+    const { sensors, inputs } = computeSensorBundle(robot.position, now, s.clearedDebrisIds)
+    const confidence = computeSurvivorConfidence(inputs)
+    const ai = buildIntelligence(sensors, confidence, robot.operatingMode, now)
 
     let medical = s.medicalReachback
     let events = s.events
     if (!medical.unlocked && confidence >= ELEVATED_CONFIDENCE_PCT) {
-      medical = {
-        ...medical,
-        unlocked: true,
-        patientAssessment: makeAssessment(confidence, now),
-      }
+      // Being nearby only unlocks the panel. The assessment needs a scan.
+      medical = { ...medical, unlocked: true }
       events = withEvent(events, `Medical Reachback unlocked (simulated confidence ${confidence}%).`, 'warn', now)
     }
     const next: MissionState = {
       ...s,
-      robot: { ...s.robot, linkQuality },
+      robot,
       sensors,
       ai,
       medicalReachback: medical,
@@ -178,18 +260,17 @@ export class MissionStore {
     this.listeners.forEach(l => l(snapshot))
   }
 
-  /** Stop the robot and auto-reject any pending approval. Used by E-stop and faults. */
-  private haltAndCancelApproval(s: MissionState, reason: string, now: number): MissionState {
-    let next: MissionState = { ...s, robot: applyEmergencyStop(s.robot) }
-    if (s.approvalRequest.pending && s.approvalRequest.kind) {
-      const kind = s.approvalRequest.kind
-      next = {
-        ...next,
-        approvalRequest: { pending: false, kind: null, description: '' },
-        approvalLog: [makeRecord(kind, ACTION_LABEL[kind], false, `Auto-rejected: ${reason}`, now), ...s.approvalLog],
-      }
+  /** Stop the robot, cancel any pending approval and fail any action under way. Used by E-stop and faults. */
+  private haltAndCancel(s: MissionState, reason: string, now: number): MissionState {
+    const next = failActive({ ...s, robot: applyEmergencyStop(s.robot) }, reason, now)
+    const action = next.actions.find(a => a.id === next.approvalRequest.actionId)
+    if (!next.approvalRequest.pending || !action) return next
+    const note = `Auto-rejected: ${reason}`
+    return {
+      ...advance(next, action.id, 'CANCELLED', note, now),
+      approvalRequest: NO_REQUEST,
+      approvalLog: [makeRecord(action, false, note, now), ...next.approvalLog],
     }
-    return next
   }
 
   // ── clock ────────────────────────────────────────────────
@@ -240,7 +321,9 @@ export class MissionStore {
 
     if (robot.deployed && now - this.lastSenseAt >= SENSE_INTERVAL_MS) changed = true
 
-    if (changed) this.commit({ ...s, robot, events, modeHistory }, now)
+    const base: MissionState = { ...s, robot, events, modeHistory }
+    const next = stepAction(base, dtMs, now)
+    if (changed || next !== base) this.commit(next, now)
   }
 
   // ── mission lifecycle ────────────────────────────────────
@@ -294,7 +377,7 @@ export class MissionStore {
     nx = clamp(nx, -11.5, 11.5)
     nz = clamp(nz, -11.5, 11.5)
 
-    if (collidesWithObstacle(nx, nz, bodyModeFor(r.operatingMode))) {
+    if (collidesWithObstacle(nx, nz, bodyModeFor(r.operatingMode), s.clearedDebrisIds)) {
       let events = s.events
       if (now - this.lastBlockedLogAt > 1500) {
         events = withEvent(events, 'Obstacle detected. Route blocked.', 'warn', now)
@@ -468,106 +551,109 @@ export class MissionStore {
 
   // ── human-in-the-loop approvals ──────────────────────────
 
-  requestDebrisClearance(): void {
+  /** Choose the debris to clear. Anything that is not remaining loose debris, such as a slab, is refused. */
+  selectDebris(id: string | null): void {
     const s = this.state
     const now = Date.now()
-    const gate = canRequestDebrisClearance(s)
-    if (!gate.ok) {
-      this.commit({ ...s, events: withEvent(s.events, `Debris clearance unavailable: ${gate.reason}`, 'warn', now) }, now)
+    if (id !== null && !remainingDebris(s.clearedDebrisIds).some(d => d.id === id)) {
+      this.commit({ ...s, events: withEvent(s.events, `Cannot target ${id}: only remaining loose, non-structural debris can be selected.`, 'warn', now) }, now)
       return
     }
-    this.commit({
-      ...s,
-      approvalRequest: {
-        pending: true,
-        kind: 'DEBRIS_CLEARANCE',
-        description: 'Extend the gripper to clear LOOSE, NON-STRUCTURAL debris only. The robot must not lift or move load-bearing or structural elements.',
-      },
-      events: withEvent(s.events, 'Awaiting operator approval: loose debris clearance.', 'warn', now),
-    }, now)
+    this.commit({ ...s, selectedDebrisId: id }, now)
+  }
+
+  /** Choose a scan-marked survivor signal as the drop-off point. */
+  selectDropPoint(id: string | null): void {
+    const s = this.state
+    const now = Date.now()
+    if (id !== null && !s.survivors.some(sv => sv.id === id)) {
+      this.commit({ ...s, events: withEvent(s.events, `Cannot use ${id} as a drop-off point: it has not been marked by a scan.`, 'warn', now) }, now)
+      return
+    }
+    this.commit({ ...s, selectedDropPointId: id }, now)
+  }
+
+  requestDebrisClearance(): void {
+    this.request('DEBRIS_CLEARANCE')
   }
 
   requestFirstAid(): void {
+    this.request('FIRST_AID_DELIVERY')
+  }
+
+  /** Open an approval for the selected target. Later selection changes do not affect it. */
+  private request(kind: ApprovalKind): void {
     const s = this.state
     const now = Date.now()
-    const gate = canRequestFirstAid(s)
-    if (!gate.ok) {
-      this.commit({ ...s, events: withEvent(s.events, `First-aid delivery unavailable: ${gate.reason}`, 'warn', now) }, now)
+    const debris = kind === 'DEBRIS_CLEARANCE'
+    const gate = debris ? canRequestDebrisClearance(s) : canRequestFirstAid(s)
+    const target = selectedTarget(s, kind)
+    if (!gate.ok || !target) {
+      this.commit({ ...s, events: withEvent(s.events, `${debris ? 'Debris clearance' : 'First-aid delivery'} unavailable: ${gate.reason}`, 'warn', now) }, now)
       return
+    }
+    actionCounter += 1
+    const action: FieldAction = {
+      id: `act-${now}-${actionCounter}`,
+      target,
+      status: 'REQUESTED',
+      history: [{ status: 'REQUESTED', at: now, note: 'Awaiting operator approval' }],
+      elapsedMs: 0,
     }
     this.commit({
       ...s,
+      actions: [action, ...s.actions],
       approvalRequest: {
         pending: true,
-        kind: 'FIRST_AID_DELIVERY',
-        description: 'Deploy a first-aid kit from the MEDICAL POD at the survivor location. First-aid supplies only. No surgical action and no diagnosis.',
+        kind,
+        actionId: action.id,
+        description: debris
+          ? `Clear ${target.label} (${target.id}) with the gripper. LOOSE, NON-STRUCTURAL debris only. The robot must not lift or move load-bearing or structural elements.`
+          : `Release a first-aid kit from the MEDICAL POD at ${target.id}. First-aid supplies only. No surgical action and no diagnosis.`,
       },
-      events: withEvent(s.events, 'Awaiting operator approval: first-aid supply delivery.', 'warn', now),
+      events: withEvent(s.events, `Awaiting operator approval: ${describe(action)}.`, 'warn', now),
     }, now)
   }
 
-  /** The only path that executes a gated action. Does nothing when no request is pending. */
+  /**
+   * Record the operator's decision. Approval only authorises the action. The clock
+   * attempts it, and only a finished attempt changes the world.
+   */
   confirmApproval(approved: boolean): void {
     const s = this.state
-    const req = s.approvalRequest
-    if (!req.pending || !req.kind) return
+    const action = s.actions.find(a => a.id === s.approvalRequest.actionId)
+    if (!s.approvalRequest.pending || !action) return
     const now = Date.now()
-    const kind = req.kind
-    const cleared = { pending: false, kind: null, description: '' } as const
+    const decide = (status: ActionStatus, ok: boolean, note: string, message: string, level: MissionEvent['level']) =>
+      this.commit({
+        ...advance(s, action.id, status, note, now),
+        approvalRequest: NO_REQUEST,
+        approvalLog: [makeRecord(action, ok, note, now), ...s.approvalLog],
+        events: withEvent(s.events, message, level, now),
+      }, now)
 
     if (!approved) {
-      this.commit({
-        ...s,
-        approvalRequest: cleared,
-        approvalLog: [makeRecord(kind, ACTION_LABEL[kind], false, 'Operator rejected', now), ...s.approvalLog],
-        events: withEvent(s.events, `Operator rejected: ${ACTION_LABEL[kind]}.`, 'info', now),
-      }, now)
+      decide('REJECTED', false, 'Operator rejected', `Operator rejected: ${describe(action)}.`, 'info')
       return
     }
-
-    const gate = kind === 'DEBRIS_CLEARANCE'
-      ? canRequestDebrisClearance({ ...s, approvalRequest: cleared })
-      : canRequestFirstAid({ ...s, approvalRequest: cleared })
+    const gate = canExecute(s, action.target)
     if (!gate.ok) {
-      this.commit({
-        ...s,
-        approvalRequest: cleared,
-        approvalLog: [makeRecord(kind, ACTION_LABEL[kind], false, `Voided on approval: ${gate.reason}`, now), ...s.approvalLog],
-        events: withEvent(s.events, `Approval voided: ${gate.reason}`, 'warn', now),
-      }, now)
+      decide('CANCELLED', false, `Voided on approval: ${gate.reason}`, `Approval voided: ${gate.reason}`, 'warn')
       return
     }
-
-    const record = makeRecord(kind, ACTION_LABEL[kind], true, 'Operator approved', now)
-    if (kind === 'DEBRIS_CLEARANCE') {
-      this.commit({
-        ...s,
-        approvalRequest: cleared,
-        approvalLog: [record, ...s.approvalLog],
-        robot: { ...s.robot, gripperExtended: true },
-        debrisClearedCount: s.debrisClearedCount + 1,
-        events: withEvent(s.events, 'Approved: loose debris cleared (simulated).', 'success', now),
-      }, now)
-    } else {
-      this.commit({
-        ...s,
-        approvalRequest: cleared,
-        approvalLog: [record, ...s.approvalLog],
-        medicalReachback: { ...s.medicalReachback, suppliesDelivered: true },
-        medicalActions: [...s.medicalActions, `${iso(now)} First-aid kit delivered (simulated)`],
-        events: withEvent(s.events, 'Approved: first-aid supplies delivered (simulated).', 'success', now),
-      }, now)
-    }
+    decide('APPROVED', true, 'Operator approved', `Approved, not yet attempted: ${describe(action)}.`, 'info')
   }
 
   retractGripper(): void {
     const s = this.state
     if (!s.robot.gripperExtended) return
     const now = Date.now()
+    const clearing = activeAction(s)?.target.kind === 'DEBRIS_CLEARANCE'
+    const next = clearing ? failActive(s, 'gripper retracted by operator', now) : s
     this.commit({
-      ...s,
-      robot: { ...s.robot, gripperExtended: false },
-      events: withEvent(s.events, 'Gripper retracted.', 'info', now),
+      ...next,
+      robot: { ...next.robot, gripperExtended: false },
+      events: withEvent(next.events, 'Gripper retracted.', 'info', now),
     }, now)
   }
 
@@ -601,7 +687,7 @@ export class MissionStore {
     const s = this.state
     if (s.robot.stopped && !s.approvalRequest.pending) return
     const now = Date.now()
-    const next = this.haltAndCancelApproval(s, 'emergency stop', now)
+    const next = this.haltAndCancel(s, 'emergency stop', now)
     this.commit({ ...next, events: withEvent(next.events, 'EMERGENCY STOP. Robot halted (simulation).', 'danger', now) }, now)
   }
 
@@ -620,7 +706,7 @@ export class MissionStore {
     const s = this.state
     if (s.robot.fault) return
     const now = Date.now()
-    const halted = this.haltAndCancelApproval(s, fault.toLowerCase().replace('_', ' '), now)
+    const halted = this.haltAndCancel(s, fault.toLowerCase().replace('_', ' '), now)
     const mr = halted.medicalReachback
     const relayDropped = fault === 'COMMS_LOSS' && mr.doctorRelayActive
     this.commit({

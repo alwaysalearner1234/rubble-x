@@ -39,13 +39,13 @@ export default function ViewFilterBar({ active, onChange }: { active: ViewFilter
             title={VIEW_LABELS[v]}
             aria-label={VIEW_LABELS[v]}
             aria-current={on ? 'page' : undefined}
-            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 h-8 rounded-[6px] border transition-all ${
+            className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 text-[12px] font-semibold px-2.5 h-8 rounded-[6px] border transition-all ${
               on
                 ? 'border-cyan/50 bg-cyan/10 text-cyan shadow-[0_0_12px_rgba(56,189,248,0.25)]'
                 : 'border-transparent text-muted hover:text-rx-text hover:bg-panel2'
             }`}
           >
-            {SHORT[v].n && <span className="readout text-[9px] opacity-70">{SHORT[v].n}</span>}
+            {SHORT[v].n && <span className="readout text-[11px] opacity-70">{SHORT[v].n}</span>}
             {SHORT[v].t}
           </button>
         )
@@ -59,7 +59,7 @@ export function GuardrailStrip() {
   return (
     <ul className="px-3 md:px-5 h-7 flex items-center gap-1.5 overflow-x-auto border-t border-line/60 bg-bg/40" aria-label="Scope guardrails">
       {GUARDRAILS.map(g => (
-        <li key={g} className="shrink-0 text-[10px] text-amber border border-amber/30 bg-amber/5 rounded-[4px] px-2 leading-[18px] whitespace-nowrap">{g}</li>
+        <li key={g} className="shrink-0 text-[11px] text-amber border border-amber/30 bg-amber/5 rounded-[4px] px-2 leading-[18px] whitespace-nowrap">{g}</li>
       ))}
     </ul>
   )

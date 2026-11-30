@@ -26,7 +26,6 @@ export default function ModuleBaySelector({ state }: { state: MissionState }) {
   return (
     <section className="glass-panel overflow-hidden">
       <PanelHeader
-        section="02"
         title="Magnetic Module Bay"
         right={
           <>
@@ -55,15 +54,15 @@ export default function ModuleBaySelector({ state }: { state: MissionState }) {
               >
                 <Icon size={18} strokeWidth={2} className={`shrink-0 ${active ? accent : 'text-muted'}`} />
                 <span className="flex-1 min-w-0">
-                  <span className="block text-[12px] font-semibold text-rx-text">{label}</span>
-                  <span className="block text-[10px] text-muted leading-snug">{description}</span>
+                  <span className="block text-[13px] font-semibold text-rx-text">{label}</span>
+                  <span className="block text-[11px] text-muted leading-snug">{description}</span>
                 </span>
                 {active && <StatusChip variant="active" label="ACTIVE" />}
               </button>
             )
           })}
         </div>
-        {!gate.ok && <p className="text-[10px] text-amber">{gate.reason}</p>}
+        {!gate.ok && <p className="text-[11px] text-amber">{gate.reason}</p>}
       </div>
     </section>
   )

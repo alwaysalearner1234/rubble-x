@@ -18,7 +18,7 @@ export default function TransformHUD({ state }: { state: MissionState }) {
   return (
     <div className="glass-card p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] text-muted uppercase tracking-widest">Transformation</span>
+        <span className="text-[11px] text-muted uppercase tracking-widest">Transformation</span>
         <StatusChip
           variant={active ? 'warning' : r.operatingMode === 'SPHERICAL' ? 'nominal' : 'default'}
           label={active ? (r.transformTarget === 100 ? 'FOLDING' : 'UNFOLDING') : r.operatingMode === 'SPHERICAL' ? 'SEALED' : 'HEXAPOD'}
@@ -28,18 +28,18 @@ export default function TransformHUD({ state }: { state: MissionState }) {
 
       <div className="flex items-baseline gap-2">
         <strong className="readout text-[28px] font-bold leading-none text-rx-text">{p}</strong>
-        <span className="text-[12px] text-muted">%</span>
-        <span className="ml-auto text-[11px] text-cyan font-semibold text-right">{stage.label}</span>
+        <span className="text-[13px] text-muted">%</span>
+        <span className="ml-auto text-[12px] text-cyan font-semibold text-right">{stage.label}</span>
       </div>
 
       <div className="h-1.5 bg-bg rounded-full overflow-hidden">
         <div className="h-full bg-cyan rounded-full transition-all duration-300 shadow-[0_0_8px_rgba(56,189,248,0.7)]" style={{ width: `${p}%` }} />
       </div>
 
-      <TransformStepper progress={r.transformationProgress} />
+      <TransformStepper progress={r.transformationProgress} showLabels={false} />
 
       <Btn
-        variant="primary"
+        variant="default"
         onClick={() => store.startTransform()}
         disabled={!canAct}
         Icon={toSphere ? Circle : Footprints}
@@ -47,7 +47,7 @@ export default function TransformHUD({ state }: { state: MissionState }) {
       >
         {active ? (r.transformTarget === 100 ? 'Reverse: Unfold to Hexapod' : 'Reverse: Transform to Sphere') : toSphere ? 'Transform to Sphere' : 'Unfold to Hexapod'}
       </Btn>
-      <p className="text-[9px] text-muted">
+      <p className="text-[11px] text-muted">
         Detach any mission pod first. Takes about 3 s. Simulated transformation, not a validated mechanism.
       </p>
     </div>

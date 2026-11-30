@@ -52,7 +52,7 @@ A browser-based command interface for a simulated earthquake search-and-rescue r
 - Emergency Stop (`SPACE` or button) sets velocity to 0 immediately in all four modes, blocks motion actions until release, halts transformation, and auto-rejects any pending approval.
 - `SPACE` toggles stop and release. The button reads `EMERGENCY STOP [SPACE]` and then `STOP ENGAGED - RELEASE [SPACE]`.
 - Motor Fault and Comms Loss can be triggered from the UI. Both stop the robot.
-- Approval modal: amber `1px` border, `APPROVAL REQUIRED` chip, risk summary, survivor confidence callout, `Reject` and `Approve and execute`.
+- Approval modal: amber `1px` border, `APPROVAL REQUIRED` chip, risk summary, survivor confidence callout, `Reject` and `Approve attempt`.
 
 ### R10 Navigation
 - View filters: All Command, 01 Mission Control, 02 Robot & Transform, 03 Sensors & Detection, 04 Rescue Ops, 05 Medical Reachback, 06 Mission Report.

@@ -17,6 +17,7 @@ import ConfirmationModal from '../components/hud/ConfirmationModal'
 import MissionReportModal from '../components/hud/MissionReportModal'
 import FaultBanner from '../components/hud/FaultBanner'
 import { PanelHeader, StatusChip } from '../components/hud/ds'
+import MissionStatusBar from '../components/hud/MissionStatusBar'
 import MissionHeader from './MissionHeader'
 import ViewFilterBar, { GuardrailStrip, type ViewFilter } from './ViewFilterBar'
 import { useKeyboardControls } from './useKeyboardControls'
@@ -58,6 +59,19 @@ export default function App() {
   const medical = <MedicalReachbackPanel key="medical" state={state} />
   const map = <TacticalMap key="map" state={state} />
   const log = <EventLog key="log" state={state} />
+  const operations = (
+    // The log grows to fill whatever height is left, so neither column ends in a gap.
+    <div key="operations" className="grid gap-4 md:max-lg:grid-cols-2 xl:grid-cols-2">
+      <div className="flex flex-col gap-4 min-w-0">
+        {rescue}
+        {map}
+      </div>
+      <div className="flex flex-col gap-4 min-w-0 [&>*:last-child]:flex-1">
+        {medical}
+        {log}
+      </div>
+    </div>
+  )
   const mapLog = (
     <div key="maplog" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <TacticalMap state={state} />
@@ -66,16 +80,16 @@ export default function App() {
   )
   const reportCard = (
     <section key="reportCard" className="glass-panel overflow-hidden">
-      <PanelHeader section="06" title="Mission Report" right={<StatusChip variant="simulated" label="SIMULATED DATA" />} />
+      <PanelHeader title="Mission Report" right={<StatusChip variant="simulated" label="SIMULATED DATA" />} />
       <div className="p-6 flex flex-col items-center gap-4 text-center">
         <FileText size={32} strokeWidth={1.5} className="text-muted" />
-        <p className="text-muted text-[12px] max-w-md">
+        <p className="text-muted text-[13px] max-w-md">
           Compile duration, area mapped, mode and pod history, survivor coordinates and confidence, medical actions,
           loose-debris interventions and the full human approval audit log.
         </p>
         <button
           onClick={openReport}
-          className="inline-flex items-center gap-2 border border-amber bg-amber text-[#1b1208] rounded-[8px] px-4 py-2.5 text-[12px] font-bold hover:opacity-90 transition-opacity"
+          className="inline-flex items-center gap-2 border border-amber bg-amber text-[#1b1208] rounded-[8px] px-4 py-2.5 text-[13px] font-bold hover:opacity-90 transition-opacity"
         >
           <FileText size={14} strokeWidth={2} />
           Generate Mission Report
@@ -85,12 +99,12 @@ export default function App() {
   )
 
   const layouts: Record<ViewFilter, { left: ReactElement[]; right: ReactElement[] }> = {
-    all: { left: [viewport, sensors, ai, mapLog], right: [telemetry, controls, bay, rescue, medical] },
-    mission: { left: [viewport, mapLog], right: [telemetry, controls] },
+    all: { left: [viewport, sensors, operations], right: [controls, bay, ai, telemetry] },
+    mission: { left: [viewport, mapLog], right: [controls, telemetry] },
     robot: { left: [viewport, telemetry], right: [controls, bay] },
     sensors: { left: [viewport, sensors], right: [ai, map] },
-    rescue: { left: [viewport, rescue], right: [bay, log] },
-    medical: { left: [medical], right: [bay, ai, log] },
+    rescue: { left: [viewport, rescue, log], right: [controls, bay] },
+    medical: { left: [viewport, medical], right: [controls, bay, ai] },
     report: { left: [reportCard], right: [log] },
   }
   const { left, right } = layouts[view]
@@ -104,15 +118,19 @@ export default function App() {
       </header>
 
       <main className="flex-1 max-w-[1680px] w-full mx-auto px-3 md:px-5 py-4 grid gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(340px,0.9fr)]">
-        <div className="flex flex-col gap-4 min-w-0">
+        <div className="lg:col-span-2 space-y-4 min-w-0">
           <FaultBanner state={state} />
+          <MissionStatusBar state={state} />
+        </div>
+        {/* One column on small screens: main view, the first two right-hand panels, then the rest. */}
+        <div className="contents lg:flex flex-col gap-4 min-w-0 max-lg:[&>*]:order-3 max-lg:[&>*:first-child]:order-1 [&>*]:min-w-0">
           {left}
         </div>
-        <div className="flex flex-col gap-4 min-w-0">{right}</div>
+        <div className="contents lg:flex flex-col gap-4 min-w-0 max-lg:[&>*]:order-4 max-lg:[&>*:nth-child(-n+2)]:order-2 [&>*]:min-w-0">{right}</div>
       </main>
 
       <footer className="max-w-[1680px] w-full mx-auto px-4 md:px-6 pb-6 pt-2">
-        <p className="text-[10px] text-muted border-t border-line pt-3 leading-relaxed">
+        <p className="text-[11px] text-muted border-t border-line pt-3 leading-relaxed">
           <strong className="text-amber">SIMULATED / PROTOTYPE.</strong> RUBBLE-X is a concept-stage software simulation. Robot movement,
           transformation, telemetry, sensor detections, survivor confidence, medical indicators, pod operations and AI advisories are
           simulated and not connected to hardware. Confidence values are illustrative, not validated probabilities. Scope is loose

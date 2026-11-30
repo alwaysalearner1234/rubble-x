@@ -1,8 +1,15 @@
 // Pure mission-report builders.
-import type { MissionReport, MissionState } from '../types/rubblex'
+import type { ActionStatus, ApprovalKind, FieldAction, MissionReport, MissionState } from '../types/rubblex'
 
 export const REPORT_DISCLAIMER =
   'SIMULATED DATA. This report comes from a software prototype. It does not describe real operations, confirmed survivor detections or validated medical assessments.'
+
+/** How many actions of this kind ever reached each stage. */
+export function actionCounts(actions: FieldAction[], kind: ApprovalKind) {
+  const reached = (status: ActionStatus) =>
+    actions.filter(a => a.target.kind === kind && a.history.some(h => h.status === status)).length
+  return { approved: reached('APPROVED'), attempted: reached('ATTEMPTED'), completed: reached('COMPLETED') }
+}
 
 export function buildMissionReport(s: MissionState, now: number): MissionReport {
   const durationSec = s.deploymentStartedAt ? Math.max(0, Math.round((now - s.deploymentStartedAt) / 1000)) : 0
@@ -27,7 +34,8 @@ export function buildMissionReport(s: MissionState, now: number): MissionReport 
       confirmedByOperator: sv.confirmedByOperator,
     })),
     medicalActions: [...s.medicalActions],
-    looseDebrisClearances: s.debrisClearedCount,
+    looseDebrisClearances: s.clearedDebrisIds.length,
+    fieldActions: [...s.actions],
     approvalAuditLog: [...s.approvalLog],
     disclaimer: REPORT_DISCLAIMER,
   }
@@ -59,7 +67,15 @@ export function buildSummaryText(r: MissionReport): string {
   lines.push('')
   lines.push('Medical reachback actions (first-aid only, no diagnosis):')
   lines.push(...(r.medicalActions.length ? r.medicalActions.map(e => `  - ${e}`) : ['  - none']))
-  lines.push(`Loose-debris clearances (operator approved): ${r.looseDebrisClearances}`)
+  lines.push('')
+  lines.push('Field action outcomes (an approval is not a completion):')
+  for (const [kind, name] of [['DEBRIS_CLEARANCE', 'Loose-debris clearance'], ['FIRST_AID_DELIVERY', 'First-aid delivery']] as const) {
+    const c = actionCounts(r.fieldActions, kind)
+    lines.push(`  ${name}: ${c.approved} approved, ${c.attempted} attempted, ${c.completed} completed`)
+  }
+  for (const a of r.fieldActions) {
+    lines.push(`  - ${a.target.label} (${a.target.id}): ${a.status} (${a.history[a.history.length - 1].note})`)
+  }
   lines.push('')
   lines.push('Human approval audit log:')
   if (r.approvalAuditLog.length === 0) lines.push('  - none')

@@ -16,7 +16,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="glass-card overflow-hidden">
       <div className="bg-panel2 px-3 py-2 border-b border-line">
-        <span className="text-[10px] font-semibold uppercase tracking-widest text-muted">{title}</span>
+        <span className="text-[11px] font-semibold uppercase tracking-widest text-muted">{title}</span>
       </div>
       <div className="px-3 py-2 space-y-1">{children}</div>
     </div>
@@ -26,8 +26,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Row({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
     <div className="flex justify-between items-baseline gap-3 py-0.5">
-      <span className="text-[11px] text-muted">{label}</span>
-      <span className={`readout text-[11px] font-semibold text-right ${accent ? 'text-amber' : 'text-rx-text'}`}>{value}</span>
+      <span className="text-[12px] text-muted">{label}</span>
+      <span className={`readout text-[12px] font-semibold text-right ${accent ? 'text-amber' : 'text-rx-text'}`}>{value}</span>
     </div>
   )
 }
@@ -37,11 +37,11 @@ function Tile({ Icon, label, value, unit, color }: { Icon: LucideIcon; label: st
     <div className="glass-card p-3 min-w-0">
       <div className="flex items-center gap-1.5 mb-1.5">
         <Icon size={12} strokeWidth={2} style={{ color }} />
-        <span className="text-[9px] text-muted uppercase tracking-[1.2px] truncate">{label}</span>
+        <span className="text-[11px] text-muted uppercase tracking-[1.2px] truncate">{label}</span>
       </div>
       <div className="flex items-baseline gap-1">
         <strong className="readout text-[20px] font-bold leading-none text-rx-text">{value}</strong>
-        {unit && <span className="text-[10px] text-muted">{unit}</span>}
+        {unit && <span className="text-[11px] text-muted">{unit}</span>}
       </div>
     </div>
   )
@@ -53,9 +53,9 @@ const fmtConf = (n: number) => (Number.isFinite(n) ? `${Math.min(100, Math.max(0
 
 const List = ({ items, empty }: { items: string[]; empty: string }) =>
   items.length === 0 ? (
-    <p className="text-[11px] text-muted py-1">{empty}</p>
+    <p className="text-[12px] text-muted py-1">{empty}</p>
   ) : (
-    <>{items.map((e, i) => <div key={i} className="readout text-[11px] text-muted py-0.5 break-words">{e}</div>)}</>
+    <>{items.map((e, i) => <div key={i} className="readout text-[12px] text-muted py-0.5 break-words">{e}</div>)}</>
   )
 
 function fmtTs(ts: number | null) {
@@ -93,7 +93,7 @@ export default function MissionReportModal({ report, onClose }: { report: Missio
   const sv = report.survivorSignals[0]
   const peak = report.survivorSignals.reduce((m, s) => Math.max(m, Number.isFinite(s.confidence) ? Math.min(100, Math.max(0, s.confidence)) : 0), 0)
 
-  const btn = 'inline-flex items-center justify-center gap-2 border rounded-[8px] px-3 py-2.5 text-[12px] font-semibold transition-all'
+  const btn = 'inline-flex items-center justify-center gap-2 border rounded-[8px] px-3 py-2.5 text-[13px] font-semibold transition-all'
 
   return (
     <div
@@ -113,9 +113,9 @@ export default function MissionReportModal({ report, onClose }: { report: Missio
             <div className="flex items-center gap-3 min-w-0">
               <img src="/logo.png" alt="" className="h-9 w-auto shrink-0" />
               <div className="min-w-0">
-                <p className="text-[9px] text-muted tracking-[2px] uppercase">RUBBLE-X · Executive mission dossier</p>
+                <p className="text-[11px] text-muted tracking-[2px] uppercase">RUBBLE-X · Executive mission dossier</p>
                 <h2 id="report-title" className="text-[16px] font-bold text-rx-text tracking-wide">Mission Report</h2>
-                <p className="readout text-[10px] text-muted truncate">
+                <p className="readout text-[11px] text-muted truncate">
                   MISSION {report.missionId} · GENERATED {fmtTs(report.generatedAt)}
                 </p>
               </div>
@@ -130,7 +130,7 @@ export default function MissionReportModal({ report, onClose }: { report: Missio
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          <div className="bg-amber/5 border border-amber/25 rounded-[8px] px-3 py-2 text-[10px] text-amber">{report.disclaimer}</div>
+          <div className="bg-amber/5 border border-amber/25 rounded-[8px] px-3 py-2 text-[11px] text-amber">{report.disclaimer}</div>
 
           {/* metric tiles */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -139,7 +139,7 @@ export default function MissionReportModal({ report, onClose }: { report: Missio
             <Tile Icon={MapIcon} label="Area mapped (SIM)" value={fmtNum(report.areaMappedM2)} unit="m²" color={C.cyan} />
             <Tile Icon={Gauge} label="Coverage (SIM)" value={fmtNum(report.missionProgress)} unit="%" color={C.green} />
             <Tile Icon={User} label="Signals · peak SIM conf." value={`${report.survivorSignals.length} · ${Math.round(peak)}`} unit="%" color={C.amber} />
-            <Tile Icon={Trash2} label="Loose non-structural clearances" value={`${report.looseDebrisClearances}`} color={C.amber} />
+            <Tile Icon={Trash2} label="Completed loose-debris clearances" value={`${report.looseDebrisClearances}`} color={C.amber} />
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -157,15 +157,26 @@ export default function MissionReportModal({ report, onClose }: { report: Missio
                 <Row label="Operator confirmed" value={sv.confirmedByOperator ? 'yes' : 'not yet'} />
               </>
             ) : (
-              <p className="text-[11px] text-muted py-1">No survivor signal marked this mission.</p>
+              <p className="text-[12px] text-muted py-1">No survivor signal marked this mission.</p>
             )}
           </Section>
 
           <Section title="Medical reachback actions (first-aid only)"><List items={report.medicalActions} empty="No medical actions recorded." /></Section>
 
+          <Section title="Field action outcomes · an approval is not a completion">
+            {report.fieldActions.length === 0 && <p className="text-[12px] text-muted py-1">No field actions requested.</p>}
+            {report.fieldActions.map(a => (
+              <div key={a.id} className="py-1">
+                <Row label={`${a.target.label} (${a.target.id})`} value={a.status} accent={a.status !== 'COMPLETED'} />
+                <p className="readout text-[11px] text-muted">{a.history.map(h => `${fmtTs(h.at)} ${h.status}`).join(' → ')}</p>
+                <p className="text-[11px] text-muted">{a.history[a.history.length - 1].note}</p>
+              </div>
+            ))}
+          </Section>
+
           {/* timeline audit log */}
           <Section title="Human approval audit log · timeline">
-            {report.approvalAuditLog.length === 0 && <p className="text-[11px] text-muted py-1">No approval decisions recorded.</p>}
+            {report.approvalAuditLog.length === 0 && <p className="text-[12px] text-muted py-1">No approval decisions recorded.</p>}
             <ol className="relative ml-2 border-l border-line pl-4 space-y-2.5 py-1">
               {report.approvalAuditLog.map(r => (
                 <li key={r.id} className="relative">
@@ -177,10 +188,10 @@ export default function MissionReportModal({ report, onClose }: { report: Missio
                   </span>
                   <div className="flex items-center gap-2 flex-wrap">
                     <ClipboardList size={12} strokeWidth={2} className="text-muted shrink-0" />
-                    <span className="text-[11px] text-rx-text">{r.action}</span>
+                    <span className="text-[12px] text-rx-text">{r.action}</span>
                     <StatusChip variant={r.approved ? 'nominal' : 'critical'} Icon={r.approved ? CheckCircle : XCircle} label={r.approved ? 'APPROVED' : 'REJECTED'} />
                   </div>
-                  <div className="readout text-[10px] text-muted mt-0.5">{fmtTs(r.timestamp)} · {r.note}</div>
+                  <div className="readout text-[11px] text-muted mt-0.5">{fmtTs(r.timestamp)} · {r.note}</div>
                 </li>
               ))}
             </ol>

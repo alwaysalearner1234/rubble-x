@@ -44,7 +44,7 @@ interface ChipProps {
 /** StatusChip: always shows Lucide icon + uppercase label on tinted pill */
 export function StatusChip({ variant = 'default', Icon, label, pulse = false, size = 'sm' }: ChipProps) {
   const cls = CHIP_STYLES[variant]
-  const textSize = size === 'md' ? 'text-[11px]' : 'text-[10px]'
+  const textSize = size === 'md' ? 'text-[12px]' : 'text-[11px]'
   return (
     <span className={`inline-flex items-center gap-1.5 border rounded-[4px] px-2 py-0.5 font-semibold tracking-wide uppercase ${textSize} ${cls}`}>
       {Icon && <Icon size={12} strokeWidth={2} />}
@@ -58,21 +58,15 @@ export function StatusChip({ variant = 'default', Icon, label, pulse = false, si
 
 // ── Panel header ─────────────────────────────────────────────
 interface PanelHeaderProps {
-  section?: string   // e.g. "02"
   title: string
   right?: ReactNode
 }
 
-export function PanelHeader({ section, title, right }: PanelHeaderProps) {
+export function PanelHeader({ title, right }: PanelHeaderProps) {
   return (
-    <div className="flex justify-between items-center px-4 py-3 border-b border-line shrink-0">
-      <div>
-        {section && (
-          <div className="text-[9px] text-muted tracking-[1.6px] uppercase mb-0.5">{section}</div>
-        )}
-        <h2 className="text-[11px] font-semibold tracking-[1.4px] uppercase text-rx-text">{title}</h2>
-      </div>
-      {right && <div className="flex items-center gap-2">{right}</div>}
+    <div className="flex justify-between items-center gap-3 px-4 py-3 border-b border-line shrink-0">
+      <h2 className="text-[15px] font-semibold text-rx-text">{title}</h2>
+      {right && <div className="flex flex-wrap items-center justify-end gap-2">{right}</div>}
     </div>
   )
 }
@@ -104,7 +98,7 @@ export function Btn({ children, onClick, variant = 'default', disabled = false, 
   return (
     <button
       aria-label={ariaLabel}
-      className={`inline-flex items-center justify-center gap-2 border rounded-[8px] px-3 py-2 text-[12px] font-semibold cursor-pointer transition-all duration-100 disabled:opacity-40 disabled:cursor-not-allowed ${BTN_STYLES[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 border rounded-[8px] px-3 py-2 min-h-[40px] text-[13px] font-semibold cursor-pointer transition-all duration-100 disabled:bg-panel2 disabled:border-line disabled:text-muted disabled:opacity-100 disabled:cursor-not-allowed ${BTN_STYLES[variant]} ${className}`}
       onClick={onClick}
       disabled={disabled}
     >
@@ -130,7 +124,7 @@ export function ProgressBar({ value, max = 100, tone = 'level' }: ProgressBarPro
   const label = mapping ? 'MAPPING' : pct > 50 ? 'NOMINAL' : pct > 15 ? 'LOW' : 'CRITICAL'
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-[10px]">
+      <div className="flex justify-between text-[11px]">
         <span className="text-muted tabular">{Math.round(pct)}%</span>
         <span style={{ color }} className="font-semibold">{label}</span>
       </div>

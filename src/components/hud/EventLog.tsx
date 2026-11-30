@@ -22,23 +22,22 @@ export default function EventLog({ state }: Props) {
   return (
     <section className="glass-panel overflow-hidden flex flex-col">
       <PanelHeader
-        section="01"
         title="Mission Event Log"
         right={
           <>
             <StatusChip variant="simulated" Icon={FlaskConical} label="SIMULATED" />
-            <span className="text-[10px] text-muted">LOCAL SESSION</span>
+            <span className="text-[11px] text-muted">LOCAL SESSION</span>
           </>
         }
       />
-      <div className="overflow-y-auto max-h-56 flex-1">
+      <div className="overflow-y-auto max-h-[420px] flex-1">
         {state.events.map(ev => {
           const { variant, Icon, label } = levelChip(ev.level)
           return (
             <div key={ev.id} className="flex items-start gap-2 px-3 py-2 border-b border-line/60 border-l-2 border-l-transparent hover:border-l-cyan hover:bg-panel2/70 transition-all">
-              <time className="readout text-[10px] text-muted shrink-0 mt-0.5">{fmtTime(ev.timestamp)}</time>
+              <time className="readout text-[11px] text-muted shrink-0 mt-0.5">{fmtTime(ev.timestamp)}</time>
               <StatusChip variant={variant} Icon={Icon} label={label} />
-              <span className="readout text-[11px] text-rx-text flex-1 leading-snug">{ev.message}</span>
+              <span className="readout text-[12px] text-rx-text flex-1 leading-snug">{ev.message}</span>
             </div>
           )
         })}
