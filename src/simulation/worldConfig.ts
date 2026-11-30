@@ -39,6 +39,20 @@ export const OBSTACLES: ObstacleBox[] = [
   { id: 'column-right', position: [ 9,  1.2,  0], size: [1.5, 2.4, 1.5], unstable: false },
 ]
 
+/** Loose, non-structural pieces. These are the only valid clearance targets. They block movement until cleared. */
+export interface LooseDebris {
+  id: string
+  label: string
+  position: [number, number, number]
+  size: [number, number, number]
+}
+
+export const LOOSE_DEBRIS: LooseDebris[] = [
+  { id: 'debris-1', label: 'Concrete fragments', position: [-7, 0.2, -8.2], size: [0.7, 0.4, 0.6] },
+  { id: 'debris-2', label: 'Broken bricks', position: [-0.2, 0.2, 0.35], size: [0.8, 0.4, 0.6] },
+  { id: 'debris-3', label: 'Timber offcuts', position: [6, 0.18, 0.2], size: [0.9, 0.36, 0.5] },
+]
+
 export const HAZARD_ZONES: HazardZone[] = [
   { id: 'hz-1', position: [ 2,  0, 2],  radius: 2.5 },
   { id: 'hz-2', position: [-5,  0, 6],  radius: 2.0 },

@@ -53,15 +53,30 @@ export function idleSensors(now: number): SensorBundle {
   }
 }
 
-export interface SensorOptions {
-  commsLost?: boolean
+/**
+ * Readings to show while the link is down. Nothing new arrives, so values and
+ * timestamps are kept and marked STALE. Optical and acoustic are streams with no
+ * last value to hold, so they show NO SIGNAL. Safe to apply repeatedly.
+ */
+export function holdSensorsOnCommsLoss(prev: SensorBundle): SensorBundle {
+  const lost = (r: SensorReading): SensorReading => ({ ...r, value: 'NO SIGNAL', status: 'ERROR' })
+  const hold = (r: SensorReading): SensorReading =>
+    r.status === 'IDLE' || r.status === 'ERROR' ? lost(r) : { ...r, status: 'STALE' }
+  return {
+    optical: lost(prev.optical),
+    thermal: hold(prev.thermal),
+    acoustic: lost(prev.acoustic),
+    co2: hold(prev.co2),
+    instability: hold(prev.instability),
+    lidar: hold(prev.lidar),
+  }
 }
 
 /** Compute live readings for a robot position. `now` drives a small deterministic wobble. */
 export function computeSensorBundle(
   pos: { x: number; z: number },
   now: number,
-  opts: SensorOptions = {},
+  clearedDebrisIds: readonly string[],
 ): { sensors: SensorBundle; inputs: SensorInputs } {
   const d = distToSurvivor(pos.x, pos.z)
   const near = Math.pow(Math.max(0, 1 - d / 9), 1.5)
@@ -69,31 +84,25 @@ export function computeSensorBundle(
   const thermalC = +(21 + 14.5 * near + 0.3 * Math.sin(now / 700)).toFixed(1)
   const acousticDb = Math.round(32 + 28 * Math.max(0, 1 - d / 10) + 1.5 * Math.sin(now / 430 + 1))
   const co2ppm = Math.round(420 + 1400 * Math.max(0, 1 - d / 8) + 25 * Math.sin(now / 910 + 2))
-  const lidarM = +distToNearestObstacle(pos.x, pos.z).toFixed(2)
+  const lidarM = +distToNearestObstacle(pos.x, pos.z, clearedDebrisIds).toFixed(2)
   const hazardEdge = distToNearestHazardEdge(pos.x, pos.z)
   const instability = inHazard(pos.x, pos.z)
     ? +(5.5 + 2 * Math.abs(Math.sin(now / 600))).toFixed(1)
     : +Math.max(0.5, 3 - hazardEdge * 0.5 + 0.3 * Math.sin(now / 800)).toFixed(1)
   const lux = Math.round(40 + 25 * Math.max(0, 1 - d / 10))
 
-  const comms = !!opts.commsLost
   const sensors: SensorBundle = {
-    optical: comms
-      ? reading('OPTICAL', 'lux', 'NO SIGNAL', 'ERROR', now)
-      : reading('OPTICAL', 'lux', lux, 'ACTIVE', now),
+    optical: reading('OPTICAL', 'lux', lux, 'ACTIVE', now),
     thermal: reading('THERMAL', '°C', thermalC, thermalC >= 30 ? 'SIGNAL' : 'ACTIVE', now),
-    acoustic: comms
-      ? reading('ACOUSTIC', 'dB', 'NO SIGNAL', 'ERROR', now)
-      : reading('ACOUSTIC', 'dB', acousticDb, acousticDb >= 50 ? 'PATTERN' : 'ACTIVE', now),
+    acoustic: reading('ACOUSTIC', 'dB', acousticDb, acousticDb >= 50 ? 'PATTERN' : 'ACTIVE', now),
     co2: reading('CO₂', 'ppm', co2ppm, co2ppm >= 1000 ? 'WARNING' : 'ACTIVE', now),
     instability: reading('INSTABILITY', '/10', instability, instability > 5 ? 'WARNING' : 'ACTIVE', now),
     lidar: reading('LIDAR', 'm', lidarM, lidarM < 1 ? 'WARNING' : 'ACTIVE', now),
   }
 
-  // A lost optical/acoustic feed cannot contribute to the score.
   const inputs: SensorInputs = {
     thermalC,
-    acousticDb: comms ? NaN : acousticDb,
+    acousticDb,
     co2ppm,
     distanceToSurvivorM: d,
   }

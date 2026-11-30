@@ -11,6 +11,8 @@ import type { MissionState } from '../../types/rubblex'
 import {
   BEAMS, HAZARD_ZONES, NARROW_PASSAGES, OBSTACLES, SURVIVOR_BEACONS, WORLD_HALF,
 } from '../../simulation/worldConfig'
+import type { LooseDebris } from '../../simulation/worldConfig'
+import { remainingDebris } from '../../simulation/worldQueries'
 import RobotMesh from '../RobotMesh'
 
 const T = {
@@ -80,6 +82,23 @@ function RubbleSlab({ obs, index }: { obs: (typeof OBSTACLES)[number]; index: nu
           </div>
         </Html>
       )}
+    </group>
+  )
+}
+
+// ── Loose debris: the only objects that can be cleared ──
+function LooseDebrisPiece({ piece, selected }: { piece: LooseDebris; selected: boolean }) {
+  return (
+    <group position={piece.position}>
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={piece.size} />
+        <meshStandardMaterial color="#c9b58a" roughness={0.95} emissive={T.cyan} emissiveIntensity={selected ? 0.5 : 0} />
+      </mesh>
+      <Html center distanceFactor={9} position={[0, 0.6, 0]} style={{ pointerEvents: 'none' }}>
+        <div style={{ color: selected ? T.cyan : '#c9b58a', fontSize: 10, fontWeight: 700, background: '#0B1117cc', padding: '2px 5px', borderRadius: 4, whiteSpace: 'nowrap', border: `1px solid ${selected ? T.cyan : T.line}` }}>
+          {selected ? 'TARGET' : 'LOOSE'} · {piece.id}
+        </div>
+      </Html>
     </group>
   )
 }
@@ -319,6 +338,7 @@ function Scene({ state, preset }: { state: MissionState; preset: CameraPreset })
 
       <Floor />
       {OBSTACLES.map((o, i) => <RubbleSlab key={o.id} obs={o} index={i} />)}
+      {remainingDebris(state.clearedDebrisIds).map(d => <LooseDebrisPiece key={d.id} piece={d} selected={d.id === state.selectedDebrisId} />)}
       {BEAMS.map(b => <FracturedBeam key={b.id} beam={b} />)}
       {NARROW_PASSAGES.map(p => <NarrowPassage key={p.id} passage={p} />)}
       {HAZARD_ZONES.map(hz => <HazardZone key={hz.id} hz={hz} />)}
@@ -356,7 +376,7 @@ export default function RescueViewport3D({ state }: { state: MissionState }) {
         <span style={{ fontSize: 10, border: `1px solid ${T.green}55`, borderRadius: 4, padding: '2px 7px', color: T.green, background: `${T.bg}cc`, fontWeight: 600 }}>
           ● ENVIRONMENT SIMULATED
         </span>
-        <span style={{ fontSize: 10, border: `1px solid ${T.line}`, borderRadius: 4, padding: '2px 7px', color: T.muted, background: `${T.bg}cc` }}>
+        <span className="hidden md:inline" style={{ fontSize: 10, border: `1px solid ${T.line}`, borderRadius: 4, padding: '2px 7px', color: T.muted, background: `${T.bg}cc` }}>
           W/S MOVE · A/D TURN · Q/E STRAFE · SPACE E-STOP
         </span>
       </div>
@@ -387,9 +407,10 @@ export default function RescueViewport3D({ state }: { state: MissionState }) {
       </div>
 
       {/* legend */}
-      <div style={{ position: 'absolute', bottom: 10, left: 12, display: 'flex', gap: 10, background: `${T.bg}dd`, padding: '4px 9px', border: `1px solid ${T.line}`, borderRadius: 4, fontSize: 10, color: T.muted, pointerEvents: 'none', flexWrap: 'wrap', maxWidth: 'calc(100% - 110px)' }}>
+      <div className="hidden sm:flex" style={{ position: 'absolute', bottom: 10, left: 12, gap: 10, background: `${T.bg}dd`, padding: '4px 9px', border: `1px solid ${T.line}`, borderRadius: 4, fontSize: 10, color: T.muted, pointerEvents: 'none', flexWrap: 'wrap', maxWidth: 'calc(100% - 110px)' }}>
         <span style={{ color: '#7b8792' }}>▰ RUBBLE</span>
         <span style={{ color: '#a8704a' }}>▰ UNSTABLE</span>
+        <span style={{ color: '#c9b58a' }}>▰ LOOSE DEBRIS</span>
         <span style={{ color: T.cyan }}>● ROBOT / PATH</span>
         <span style={{ color: T.amber }}>◆ POSSIBLE SURVIVOR</span>
         <span style={{ color: T.red }}>▲ HAZARD</span>

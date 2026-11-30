@@ -15,6 +15,32 @@ export type ModulePod = 'DETACHED' | 'MEDICAL_POD' | 'DEBRIS_GRIPPER_POD'
 
 export type ApprovalKind = 'DEBRIS_CLEARANCE' | 'FIRST_AID_DELIVERY'
 
+/** The one thing an approval applies to. It is fixed when the request is made. */
+export interface ActionTarget {
+  kind: ApprovalKind
+  /** Loose-debris id, or the id of the marked survivor signal used as the drop-off point. */
+  id: string
+  label: string
+  position: [number, number, number]
+}
+
+/**
+ * APPROVED is a human decision, ATTEMPTED means the robot started, and COMPLETED means
+ * the checks still passed at the end. CANCELLED means it was never approved or was voided.
+ */
+export type ActionStatus =
+  | 'REQUESTED' | 'REJECTED' | 'CANCELLED' | 'APPROVED' | 'ATTEMPTED' | 'COMPLETED' | 'FAILED'
+
+export interface FieldAction {
+  id: string
+  target: ActionTarget
+  status: ActionStatus
+  /** Every status reached, oldest first. */
+  history: Array<{ status: ActionStatus; at: number; note: string }>
+  /** Simulated time spent on the attempt. */
+  elapsedMs: number
+}
+
 export interface RobotPosition {
   x: number
   y: number
@@ -39,11 +65,12 @@ export interface RobotState {
   distanceTravelled: number // metres, simulated
   exploredCells: Set<string>
   pathHistory: [number, number, number][]
-  /** True after an approved debris clearance until the gripper is retracted. */
+  /** True from the start of a clearance attempt until the gripper is retracted. */
   gripperExtended: boolean
 }
 
-export type SensorStatus = 'IDLE' | 'ACTIVE' | 'SIGNAL' | 'PATTERN' | 'WARNING' | 'ERROR'
+/** STALE = last received value, not live. ERROR = no data available. */
+export type SensorStatus = 'IDLE' | 'ACTIVE' | 'SIGNAL' | 'PATTERN' | 'WARNING' | 'ERROR' | 'STALE'
 
 export interface SensorReading {
   label: string
@@ -51,6 +78,7 @@ export interface SensorReading {
   value: number | string
   status: SensorStatus
   simulated: true
+  /** When this value was received. Does not advance while the link is down. */
   updatedAt: number
 }
 
@@ -98,11 +126,15 @@ export interface ApprovalRequest {
   pending: boolean
   kind: ApprovalKind | null
   description: string
+  /** The FieldAction awaiting a decision. It holds the target. */
+  actionId: string | null
 }
 
 export interface ApprovalRecord {
   id: string
   timestamp: number
+  actionId: string
+  targetId: string
   kind: ApprovalKind
   action: string
   approved: boolean
@@ -126,6 +158,7 @@ export interface MedicalReachback {
   unlocked: boolean
   doctorRelayActive: boolean
   doctorRelayConnectedAt: number | null
+  /** Set only when a delivery attempt completes at its drop-off point. */
   suppliesDelivered: boolean
   patientAssessment: PatientAssessment
 }
@@ -145,7 +178,12 @@ export interface MissionState {
   moduleBay: ModuleBay
   medicalReachback: MedicalReachback
   deploymentStartedAt: number | null
-  debrisClearedCount: number
+  /** Newest first. */
+  actions: FieldAction[]
+  selectedDebrisId: string | null
+  selectedDropPointId: string | null
+  /** Debris actually removed from the world by completed clearances. */
+  clearedDebrisIds: string[]
   modeHistory: string[]
   podHistory: string[]
   medicalActions: string[]
@@ -172,7 +210,9 @@ export interface MissionReport {
     confirmedByOperator: boolean
   }>
   medicalActions: string[]
+  /** Completed clearances only. */
   looseDebrisClearances: number
+  fieldActions: FieldAction[]
   approvalAuditLog: ApprovalRecord[]
   disclaimer: string
 }

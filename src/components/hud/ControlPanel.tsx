@@ -30,13 +30,13 @@ export function EmergencyStopButton({ state, compact = false }: { state: Mission
         engaged
           ? 'border-red bg-transparent text-red hover:bg-red/10'
           : 'border-red bg-red text-white hover:opacity-90'
-      } ${compact ? 'px-3 py-1.5 text-[11px]' : 'px-3 py-2.5 text-[13px] w-full'}`}
+      } ${compact ? 'px-3 py-1.5 text-[12px]' : 'px-3 py-2.5 text-[14px] w-full'}`}
     >
       <OctagonAlert size={compact ? 16 : 20} strokeWidth={2} className="shrink-0" />
-      <span className={compact ? 'hidden lg:inline' : ''}>
+      <span className={compact ? 'hidden xl:inline' : ''}>
         {engaged ? 'STOP ENGAGED - RELEASE [SPACE]' : 'EMERGENCY STOP [SPACE]'}
       </span>
-      {compact && <span className="lg:hidden">{engaged ? 'RELEASE' : 'E-STOP'}</span>}
+      {compact && <span className="xl:hidden">{engaged ? 'RELEASE' : 'E-STOP'}</span>}
     </button>
   )
 }
@@ -49,7 +49,6 @@ export default function ControlPanel({ state, showTransform = true }: Props) {
   return (
     <section className="glass-panel overflow-hidden">
       <PanelHeader
-        section="02"
         title="Robot Controls & Transformation"
         right={<StatusChip variant="simulated" label="SIMULATED" />}
       />
@@ -64,9 +63,25 @@ export default function ControlPanel({ state, showTransform = true }: Props) {
           </Btn>
         </div>
 
+        {/* movement pad */}
+        <div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <Move size={12} strokeWidth={2} className="text-muted" />
+            <span className="text-[11px] text-muted uppercase tracking-widest">Movement · W/S · A/D turn · Q/E strafe</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 max-w-[260px] mx-auto">
+            <Btn onClick={() => store.rotate('ccw', TAP)} disabled={!move} Icon={RotateCcw} ariaLabel="Turn left">{''}</Btn>
+            <Btn onClick={() => store.move('forward', TAP)} disabled={!move} Icon={ArrowUp} ariaLabel="Move forward">{''}</Btn>
+            <Btn onClick={() => store.rotate('cw', TAP)} disabled={!move} Icon={RotateCw} ariaLabel="Turn right">{''}</Btn>
+            <Btn onClick={() => store.move('strafeLeft', TAP)} disabled={!move} Icon={ArrowLeft} ariaLabel="Strafe left">{''}</Btn>
+            <Btn onClick={() => store.move('backward', TAP)} disabled={!move} Icon={ArrowDown} ariaLabel="Move backward">{''}</Btn>
+            <Btn onClick={() => store.move('strafeRight', TAP)} disabled={!move} Icon={ArrowRight} ariaLabel="Strafe right">{''}</Btn>
+          </div>
+        </div>
+
         {/* operating modes */}
         <div>
-          <p className="text-[9px] text-muted uppercase tracking-widest mb-1.5">Operating mode</p>
+          <p className="text-[11px] text-muted uppercase tracking-widest mb-1.5">Operating mode</p>
           <div className="grid grid-cols-2 gap-1.5">
             {MODES.map(({ id, label, Icon }) => {
               const active = r.operatingMode === id
@@ -76,7 +91,7 @@ export default function ControlPanel({ state, showTransform = true }: Props) {
                   onClick={() => store.requestMode(id)}
                   disabled={!operational}
                   aria-pressed={active}
-                  className={`inline-flex items-center justify-center gap-2 border rounded-[8px] px-2 py-2 text-[11px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`inline-flex items-center justify-center gap-2 border rounded-[8px] px-2 py-2 text-[12px] font-semibold uppercase tracking-wide transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                     active ? 'border-cyan/60 bg-cyan/10 text-cyan' : 'border-line bg-panel2 text-muted hover:text-rx-text hover:border-cyan/40'
                   }`}
                 >
@@ -90,27 +105,11 @@ export default function ControlPanel({ state, showTransform = true }: Props) {
 
         {showTransform && <TransformHUD state={state} />}
 
-        {/* movement pad */}
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <Move size={12} strokeWidth={2} className="text-muted" />
-            <span className="text-[9px] text-muted uppercase tracking-widest">Movement · W/S · A/D turn · Q/E strafe</span>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5 max-w-[190px] mx-auto">
-            <Btn onClick={() => store.rotate('ccw', TAP)} disabled={!move} Icon={RotateCcw} ariaLabel="Turn left">{''}</Btn>
-            <Btn onClick={() => store.move('forward', TAP)} disabled={!move} Icon={ArrowUp} ariaLabel="Move forward">{''}</Btn>
-            <Btn onClick={() => store.rotate('cw', TAP)} disabled={!move} Icon={RotateCw} ariaLabel="Turn right">{''}</Btn>
-            <Btn onClick={() => store.move('strafeLeft', TAP)} disabled={!move} Icon={ArrowLeft} ariaLabel="Strafe left">{''}</Btn>
-            <Btn onClick={() => store.move('backward', TAP)} disabled={!move} Icon={ArrowDown} ariaLabel="Move backward">{''}</Btn>
-            <Btn onClick={() => store.move('strafeRight', TAP)} disabled={!move} Icon={ArrowRight} ariaLabel="Strafe right">{''}</Btn>
-          </div>
-        </div>
-
         {/* faults */}
         <div>
           <div className="flex items-center gap-2 mb-1.5">
             <Zap size={12} strokeWidth={2} className="text-muted" />
-            <span className="text-[9px] text-muted uppercase tracking-widest">Fault simulation</span>
+            <span className="text-[11px] text-muted uppercase tracking-widest">Fault simulation</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Btn variant="warn" onClick={() => store.triggerFault('MOTOR_FAULT')} disabled={r.fault !== null} Icon={Zap}>Motor Fault</Btn>
@@ -127,7 +126,7 @@ export default function ControlPanel({ state, showTransform = true }: Props) {
         <div className="flex gap-2">
           <Btn variant="ghost" onClick={() => store.reset()} Icon={RotateCcw} className="flex-1">Reset Mission</Btn>
         </div>
-        <p className="text-[9px] text-muted border-t border-line pt-2">
+        <p className="text-[11px] text-muted border-t border-line pt-2">
           SPACE toggles the software emergency stop. This is a simulation control, not a certified safety system.
         </p>
       </div>

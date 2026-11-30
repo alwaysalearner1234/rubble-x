@@ -30,16 +30,16 @@ npm test          # vitest run (unit + fast-check property tests)
 3. Try **Adaptive** for a low profile through the tunnel.
 4. Detach any pod, then press **Transform to Sphere**. Watch the five stages reach 100 %. Press **Unfold to Hexapod** to reverse it. You can reverse mid-way.
 5. Drive toward the beacon in the east (around X 6, Z 2). Thermal, acoustic and CO₂ rise. Run **Sensor Scan** to mark a possible survivor.
-6. At 50 % confidence, **05 Medical Reachback** unlocks. Dock the **Medical Pod**, connect the doctor relay, then **Deliver First-Aid Supplies** and approve it in the modal.
-7. Dock the **Debris Gripper Pod** and use **04 Rescue Ops** to request a loose-debris clearance. Approve or reject it.
+6. At 50 % confidence, **05 Medical Reachback** unlocks. Dock the **Medical Pod**, connect the doctor relay and run a scan to mark the signal. Select it as the drop-off point, move within 1.5 m, then choose **Deliver First-Aid Supplies** and approve the attempt. Stay in range until it shows COMPLETED.
+7. Dock the **Debris Gripper Pod** and select a loose debris object in **04 Rescue Ops**. Move within 1.5 m, request clearance, then approve or reject it. The debris is removed only when the attempt shows COMPLETED.
 8. Press `SPACE` at any time to stop. Press it again to release. A stop cancels any pending approval.
-9. Use **Motor Fault** or **Comms Loss** to see fault handling.
+9. Use **Motor Fault** or **Comms Loss** to see fault handling. During comms loss, readings show as STALE with their age, or NO DATA.
 10. Press **Generate Mission Report** to export.
 
 ## Safety rules enforced in code and tests
 
-- Debris clearance and first-aid delivery execute only inside `confirmApproval(true)`. Approving with nothing pending does nothing. Preconditions are re-checked at approval time.
-- Emergency stop sets velocity to exactly 0 in all four modes, blocks motion until release and rejects any pending approval.
+- `confirmApproval(true)` only authorises an action on its one named target. The clock then attempts it, and only COMPLETED changes the world. Preconditions, including range, are re-checked on approval and throughout the attempt. Approving with nothing pending does nothing.
+- Emergency stop sets velocity to exactly 0 in all four modes, blocks motion until release rejects any pending approval and fails any action under way. Releasing the stop does not resume it.
 - Confidence stays within 0–100 for any input, including `NaN` and `Infinity`.
 
 ## Layout

@@ -22,7 +22,7 @@ export default function MissionHeader({ state, onReport }: Props) {
         <img src="/logo.png" alt="RUBBLE-X" className="h-9 w-auto shrink-0 rounded-[8px] object-contain" />
         <div className="min-w-0 hidden sm:block">
           <strong className="block tracking-[2.5px] text-[14px] text-rx-text font-bold leading-tight">RUBBLE-X</strong>
-          <small className="block text-muted text-[9px] tracking-[1.6px] uppercase font-medium leading-tight truncate">Rescue Command System</small>
+          <small className="block text-muted text-[11px] tracking-[0.5px] xl:tracking-[1.6px] uppercase font-medium leading-tight truncate">Rescue Command System</small>
         </div>
       </div>
 
@@ -34,19 +34,19 @@ export default function MissionHeader({ state, onReport }: Props) {
         <span className="sm:hidden">
           <StatusChip variant="warning" Icon={ShieldAlert} label="SIM" />
         </span>
-        <span className="hidden md:inline-flex">
+        <span className="hidden lg:inline-flex">
           <StatusChip variant={critical ? 'critical' : 'nominal'} Icon={critical ? Zap : Radio} label={label} pulse={!critical} />
         </span>
-        <span className="hidden xl:inline-flex items-center gap-1.5 border border-line rounded-[4px] px-2 py-0.5 text-[10px] text-muted font-semibold uppercase tracking-wide">
+        <span className="hidden xl:inline-flex items-center gap-1.5 border border-line rounded-[4px] px-2 py-0.5 text-[11px] text-muted font-semibold uppercase tracking-wide">
           <Bot size={12} strokeWidth={2} className="text-cyan" /> MISSION RX-042
         </span>
         <button
           onClick={onReport}
-          className="inline-flex items-center gap-1.5 border border-line bg-panel2 rounded-[8px] px-2.5 py-1.5 text-[11px] font-semibold text-rx-text hover:border-cyan transition-colors"
+          className="inline-flex items-center gap-1.5 border border-line bg-panel2 rounded-[8px] px-2.5 py-1.5 text-[12px] font-semibold text-rx-text hover:border-cyan transition-colors"
         >
           <FileText size={14} strokeWidth={2} className="text-cyan" />
-          <span className="hidden lg:inline">Generate Mission Report</span>
-          <span className="lg:hidden">Report</span>
+          <span className="hidden xl:inline">Generate Mission Report</span>
+          <span className="xl:hidden">Report</span>
         </button>
         <EmergencyStopButton state={state} compact />
       </div>

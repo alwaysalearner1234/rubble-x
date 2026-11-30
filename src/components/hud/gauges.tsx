@@ -41,11 +41,11 @@ export function RadialGauge({ value, color, label, readout, unit = '%', size = 9
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center pt-1">
           <span className="readout text-[18px] font-bold leading-none text-rx-text">{readout}</span>
-          <span className="text-[9px] text-muted leading-none mt-0.5">{unit}</span>
+          <span className="text-[11px] text-muted leading-none mt-0.5">{unit}</span>
         </div>
       </div>
-      <span className="text-[10px] text-muted tracking-[1.2px] uppercase font-medium">{label}</span>
-      {caption && <span className="text-[9px] font-semibold tracking-wide uppercase" style={{ color }}>{caption}</span>}
+      <span className="text-[11px] text-muted tracking-[1.2px] uppercase font-medium">{label}</span>
+      {caption && <span className="text-[11px] font-semibold tracking-wide uppercase" style={{ color }}>{caption}</span>}
     </div>
   )
 }
@@ -123,7 +123,7 @@ export function MiniBar({ value, color, label }: { value: number; color: string;
   const pct = clampPct(value)
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-[10px]">
+      <div className="flex justify-between text-[11px]">
         <span className="text-muted uppercase tracking-wide">{label}</span>
         <span className="readout text-rx-text">{Math.round(pct)}</span>
       </div>
@@ -157,11 +157,11 @@ export function TransformStepper({ progress, showLabels = true }: { progress: nu
                 style={{ background: p >= TRANSFORM_STAGES[i - 1].to ? '#10B981' : '#263342' }}
               />
             )}
-            <span className={`relative z-10 w-[19px] h-[19px] rounded-full border flex items-center justify-center text-[9px] font-bold readout transition-all duration-300 ${dot} ${current ? 'shadow-[0_0_10px_rgba(56,189,248,0.6)]' : ''}`}>
+            <span className={`relative z-10 w-[19px] h-[19px] rounded-full border flex items-center justify-center text-[11px] font-bold readout transition-all duration-300 ${dot} ${current ? 'shadow-[0_0_10px_rgba(56,189,248,0.6)]' : ''}`}>
               {done ? <Check size={10} strokeWidth={3} /> : i + 1}
             </span>
             {showLabels && (
-              <span className={`mt-1 text-[8px] leading-tight text-center uppercase tracking-wide truncate w-full ${current ? 'text-cyan' : done ? 'text-green' : 'text-muted'}`}>
+              <span className={`mt-1 text-[11px] leading-tight text-center uppercase tracking-wide truncate w-full ${current ? 'text-cyan' : done ? 'text-green' : 'text-muted'}`}>
                 {st.label.split(' ')[0]}
               </span>
             )}

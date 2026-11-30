@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
-import { MissionStore } from '../simulation/missionStore'
+import { ACTION_DURATION_MS, MissionStore } from '../simulation/missionStore'
 import {
   TRANSFORM_DURATION_MS, advanceTransformation, bodyModeFor, transformFactors, transformStage,
 } from '../simulation/robotMode'
@@ -231,20 +231,25 @@ describe('mission report', () => {
     s.scan()
     s.dockModule('MEDICAL_POD')
     s.toggleDoctorRelay()
+    s.selectDropPoint('survivor-1')
     s.requestFirstAid()
     s.confirmApproval(true)
+    s.tick(50)
+    s.tick(ACTION_DURATION_MS)
     const report = s.generateReport(Date.now() + 65_000)
     expect(report.deploymentDurationSec).toBeGreaterThanOrEqual(64)
     expect(report.areaMappedM2).toBe(report.cellsExplored * 4)
     expect(report.podHistory.join(' ')).toMatch(/MEDICAL POD docked/)
     expect(report.survivorSignals[0].position).toEqual([6, 0.2, 2])
-    expect(report.medicalActions.length).toBe(2)
+    expect(report.medicalActions.length).toBe(3) // relay, attempted, completed
+    expect(report.fieldActions[0]).toMatchObject({ status: 'COMPLETED', target: { id: 'survivor-1' } })
     expect(report.approvalAuditLog[0]).toMatchObject({ kind: 'FIRST_AID_DELIVERY', approved: true })
     expect(report.disclaimer).toMatch(/SIMULATED/)
 
     const text = buildSummaryText(report)
     expect(text).toMatch(/SIMULATED/)
     expect(text).toMatch(/APPROVED: First-aid supply delivery/)
+    expect(text).toMatch(/First-aid delivery: 1 approved, 1 attempted, 1 completed/)
     expect(() => JSON.parse(JSON.stringify(report))).not.toThrow()
   })
 })

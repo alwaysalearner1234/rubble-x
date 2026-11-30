@@ -2,7 +2,7 @@ import { Bot, Footprints, Minimize2, Radio, RefreshCw, Circle, Zap } from 'lucid
 import type { LucideIcon } from 'lucide-react'
 import type { MissionState } from '../../types/rubblex'
 import { StatusChip, PanelHeader, ProgressBar, C } from './ds'
-import { RadialGauge, TransformStepper } from './gauges'
+import { RadialGauge } from './gauges'
 
 interface Props { state: MissionState }
 
@@ -19,14 +19,14 @@ function TelemetryCard({
   return (
     <div className="glass-card p-3 flex flex-col gap-1 min-w-0">
       <div className="flex items-center justify-between gap-1">
-        <span className="text-[10px] text-muted tracking-[1.2px] uppercase font-medium truncate">{label}</span>
-        <span className="text-[8px] text-cyan border border-cyan/30 rounded-[4px] px-1 shrink-0">SIM</span>
+        <span className="text-[11px] text-muted tracking-[1.2px] uppercase font-medium truncate">{label}</span>
+        <span className="text-[11px] text-cyan border border-cyan/30 rounded-[4px] px-1 shrink-0">SIM</span>
       </div>
       <div className="flex items-baseline gap-1">
         <strong className="readout text-[20px] font-bold leading-none text-rx-text">{value}</strong>
-        {unit && <span className="text-[11px] text-muted">{unit}</span>}
+        {unit && <span className="text-[12px] text-muted">{unit}</span>}
       </div>
-      <span className="text-[10px] text-muted truncate">{sub}</span>
+      <span className="text-[11px] text-muted truncate">{sub}</span>
       {progress !== undefined && <ProgressBar value={progress} tone={tone} />}
     </div>
   )
@@ -50,15 +50,18 @@ export default function TelemetryPanel({ state }: Props) {
   return (
     <section className="glass-panel overflow-hidden">
       <PanelHeader
-        section="01"
         title="Mission Telemetry"
         right={<StatusChip variant={statusVariant} Icon={StatusIcon} label={label} pulse={robot.deployed && !critical} />}
       />
 
+      {robot.fault === 'COMMS_LOSS' && (
+        <p className="mx-3 mt-3 text-[11px] text-amber">Link lost. Battery, position and other robot values are last known, not live.</p>
+      )}
+
       <div className="glass-card mx-3 mt-3 p-3">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-[10px] text-muted tracking-[1.2px] uppercase font-medium">Core gauges</span>
-          <span className="text-[8px] text-cyan border border-cyan/30 rounded-[4px] px-1">SIM</span>
+          <span className="text-[11px] text-muted tracking-[1.2px] uppercase font-medium">Core gauges</span>
+          <span className="text-[11px] text-cyan border border-cyan/30 rounded-[4px] px-1">SIM</span>
         </div>
         <div className="grid grid-cols-3 gap-2">
           <RadialGauge
@@ -77,9 +80,6 @@ export default function TelemetryPanel({ state }: Props) {
             caption={robot.operatingMode === 'SPHERICAL' ? 'SEALED' : robot.operatingMode === 'TRANSFORMING' ? 'ACTIVE' : 'HEXAPOD'}
           />
         </div>
-        <div className="mt-3 pt-2 border-t border-line/70">
-          <TransformStepper progress={robot.transformationProgress} />
-        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2 p-3">
@@ -90,7 +90,7 @@ export default function TelemetryPanel({ state }: Props) {
       </div>
       <div className="px-3 pb-3 flex flex-wrap items-center gap-2">
         <ModeIcon size={14} strokeWidth={2} className="text-cyan" />
-        <span className="text-[10px] text-muted uppercase tracking-widest">Mode</span>
+        <span className="text-[11px] text-muted uppercase tracking-widest">Mode</span>
         <StatusChip variant="info" label={robot.operatingMode} />
         <span className="ml-auto"><StatusChip variant="simulated" label="SIMULATED" /></span>
       </div>
