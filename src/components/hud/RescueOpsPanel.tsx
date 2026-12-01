@@ -1,8 +1,8 @@
 import { Hand, ShieldAlert, Wrench } from 'lucide-react'
 import type { MissionState } from '../../types/rubblex'
 import { store } from '../../simulation/missionStore'
-import { GRIPPER_REACH_M, activeAction, canRequestDebrisClearance } from '../../simulation/safety'
-import { distToDebris, remainingDebris } from '../../simulation/worldQueries'
+import { GRIPPER_REACH_M, activeAction, canRequestDebrisClearance, isOperational } from '../../simulation/safety'
+import { distToBox, remainingDebris } from '../../simulation/worldQueries'
 import { actionCounts } from '../../simulation/report'
 import ActionOutcome from './ActionOutcome'
 import TargetPicker from './TargetPicker'
@@ -56,7 +56,7 @@ export default function RescueOpsPanel({ state }: { state: MissionState }) {
 
         <TargetPicker
           title="Debris target"
-          options={remainingDebris(state.clearedDebrisIds).map(d => ({ id: d.id, label: d.label, distanceM: distToDebris(x, z, d) }))}
+          options={remainingDebris(state.clearedDebrisIds).map(d => ({ id: d.id, label: d.label, distanceM: distToBox(x, z, d) }))}
           selectedId={state.selectedDebrisId}
           rangeM={GRIPPER_REACH_M}
           emptyText="All loose debris has been cleared."
@@ -78,7 +78,7 @@ export default function RescueOpsPanel({ state }: { state: MissionState }) {
         <ActionOutcome state={state} kind="DEBRIS_CLEARANCE" />
 
         {r.gripperExtended && (
-          <Btn variant="warn" onClick={() => store.retractGripper()} Icon={Wrench} className="w-full">
+          <Btn variant="warn" onClick={() => store.retractGripper()} disabled={!isOperational(r)} Icon={Wrench} className="w-full">
             Retract Gripper
           </Btn>
         )}

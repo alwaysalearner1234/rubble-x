@@ -28,7 +28,7 @@ export default function App() {
   const [state] = useMission()
   const [view, setView] = useState<ViewFilter>('all')
   const [report, setReport] = useState<MissionReport | null>(null)
-  useKeyboardControls()
+  useKeyboardControls(report !== null)
 
   const openReport = () => setReport(store.generateReport())
 

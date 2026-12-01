@@ -4,7 +4,7 @@ import { actionCounts, buildSummaryText } from '../simulation/report'
 import { DROP_RANGE_M, GRIPPER_REACH_M, canRequestFirstAid, distanceToTarget } from '../simulation/safety'
 import { survivorStatus } from '../simulation/survivorStatus'
 import { LOOSE_DEBRIS, OBSTACLES } from '../simulation/worldConfig'
-import { collidesWithObstacle, distToDebris } from '../simulation/worldQueries'
+import { collidesWithObstacle, distToBox } from '../simulation/worldQueries'
 
 function place(s: MissionStore, x: number, z: number) {
   const r = s.getState().robot
@@ -47,7 +47,7 @@ describe('first-aid delivery happens at a specific drop-off point', () => {
     expect(s.getState().ai.survivorConfidence).toBeLessThan(25)
     s.requestFirstAid()
     expect(s.getState().approvalRequest.pending).toBe(false)
-    expect(s.getState().events[0].message).toMatch(/9\.0 m away/)
+    expect(s.getState().events[0].message).toMatch(/9\.01 m away/)
     s.confirmApproval(true)
     runAction(s)
     expect(s.getState().medicalReachback.suppliesDelivered).toBe(false)
@@ -213,7 +213,7 @@ describe('every target can be reached by driving', () => {
     }
     const reachable = [...seen].map(k => k.split(',').map(Number))
     for (const d of LOOSE_DEBRIS) {
-      expect(reachable.some(([x, z]) => distToDebris(x, z, d) <= GRIPPER_REACH_M), d.id).toBe(true)
+      expect(reachable.some(([x, z]) => distToBox(x, z, d) <= GRIPPER_REACH_M), d.id).toBe(true)
     }
     const s = readyToDeliver()
     const target = { kind: 'FIRST_AID_DELIVERY' as const, id: 'survivor-1', label: '', position: s.getState().survivors[0].position }

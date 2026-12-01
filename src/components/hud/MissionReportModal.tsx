@@ -11,6 +11,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { MissionReport } from '../../types/rubblex'
 import { buildSummaryText } from '../../simulation/report'
 import { C, StatusChip } from './ds'
+import { useDialog } from './useDialog'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -68,6 +69,7 @@ function fmtDuration(sec: number) {
 
 export default function MissionReportModal({ report, onClose }: { report: MissionReport; onClose: () => void }) {
   const [copied, setCopied] = useState<'summary' | 'json' | null>(null)
+  const dialogRef = useDialog(true, onClose)
   const json = JSON.stringify(report, null, 2)
   const summary = buildSummaryText(report)
 
@@ -97,6 +99,7 @@ export default function MissionReportModal({ report, onClose }: { report: Missio
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-start justify-center p-4 overflow-y-auto"
       style={{ background: 'rgba(5,10,16,0.78)', backdropFilter: 'blur(10px)' }}
       role="dialog"

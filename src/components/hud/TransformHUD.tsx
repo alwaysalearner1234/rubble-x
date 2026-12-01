@@ -29,7 +29,7 @@ export default function TransformHUD({ state }: { state: MissionState }) {
       <div className="flex items-baseline gap-2">
         <strong className="readout text-[28px] font-bold leading-none text-rx-text">{p}</strong>
         <span className="text-[13px] text-muted">%</span>
-        <span className="ml-auto text-[12px] text-cyan font-semibold text-right">{stage.label}</span>
+        <span className="ml-auto text-[12px] text-cyan font-semibold text-right">{active ? stage.label : r.operatingMode === 'SPHERICAL' ? 'Sphere locked' : 'Ready'}</span>
       </div>
 
       <div className="h-1.5 bg-bg rounded-full overflow-hidden">

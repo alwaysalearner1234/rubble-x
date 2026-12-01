@@ -372,7 +372,10 @@ export default function RescueViewport3D({ state }: { state: MissionState }) {
       </Canvas>
 
       {/* top-left badges */}
-      <div style={{ position: 'absolute', top: 10, left: 12, display: 'flex', gap: 6, flexWrap: 'wrap', pointerEvents: 'none', maxWidth: 'calc(100% - 200px)' }}>
+      <div
+        className="max-w-[calc(100%-130px)] md:max-w-[calc(100%-360px)]" // leaves room for the camera buttons
+        style={{ position: 'absolute', top: 10, left: 12, display: 'flex', gap: 6, flexWrap: 'wrap', pointerEvents: 'none' }}
+      >
         <span style={{ fontSize: 10, border: `1px solid ${T.green}55`, borderRadius: 4, padding: '2px 7px', color: T.green, background: `${T.bg}cc`, fontWeight: 600 }}>
           ● ENVIRONMENT SIMULATED
         </span>
