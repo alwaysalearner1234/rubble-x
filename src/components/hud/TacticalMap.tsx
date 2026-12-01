@@ -1,8 +1,8 @@
 import { useRef, useEffect } from 'react'
 import type { MissionState } from '../../types/rubblex'
 import { PanelHeader, StatusChip } from './ds'
-import { remainingDebris } from '../../simulation/worldQueries'
-import { OBSTACLES, HAZARD_ZONES, SURVIVOR_BEACONS, WORLD_HALF } from '../../simulation/worldConfig'
+import { TUNNEL_WALLS, remainingDebris } from '../../simulation/worldQueries'
+import { OBSTACLES, HAZARD_ZONES, WORLD_HALF } from '../../simulation/worldConfig'
 
 interface Props { state: MissionState }
 
@@ -11,8 +11,8 @@ const MAP_PX = 360
 const MAP_SCALE = 3
 
 function worldToCanvas(wx: number, wz: number, cw: number, ch: number): [number, number] {
-  const scale = cw / (WORLD_HALF * 2)
-  return [(wx + WORLD_HALF) * scale, (wz + WORLD_HALF) * scale]
+  const span = WORLD_HALF * 2
+  return [((wx + WORLD_HALF) / span) * cw, ((wz + WORLD_HALF) / span) * ch]
 }
 
 export default function TacticalMap({ state }: Props) {
@@ -60,6 +60,13 @@ export default function TacticalMap({ state }: Props) {
         ctx.strokeRect(px - 3, py - 3, d.size[0] * scale + 6, d.size[2] * scale + 6)
       }
     })
+    // tunnel walls
+    ctx.fillStyle = '#697780'
+    TUNNEL_WALLS.forEach(w => {
+      const scale = cw / (WORLD_HALF * 2)
+      const [px, py] = worldToCanvas(w.position[0] - w.size[0] / 2, w.position[2] - w.size[2] / 2, cw, ch)
+      ctx.fillRect(px, py, w.size[0] * scale, w.size[2] * scale)
+    })
     // hazard zones
     HAZARD_ZONES.forEach(hz => {
       const [hx, , hz2] = hz.position
@@ -83,25 +90,22 @@ export default function TacticalMap({ state }: Props) {
       }
       ctx.strokeStyle = '#48d6e860'; ctx.lineWidth = 1.5; ctx.stroke()
     }
-    // survivor beacons
-    SURVIVOR_BEACONS.forEach(b => {
-      const detected = state.survivors.some(s => s.id === b.id)
-      const [bx, cy2] = worldToCanvas(b.position[0], b.position[2], cw, ch)
-      ctx.beginPath(); ctx.arc(bx, cy2, 5, 0, Math.PI * 2)
-      ctx.fillStyle = detected ? '#F59E0B' : '#8b6a3a'; ctx.fill()
-      if (detected) {
-        ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 2
-        ctx.beginPath(); ctx.arc(bx, cy2, 9, 0, Math.PI * 2); ctx.stroke()
-        ctx.fillStyle = '#F59E0B'; ctx.font = '600 11px Inter,sans-serif'
-        // Below the marker on a dark plate, kept inside the map edges.
-        const text = 'POSSIBLE SURVIVOR'
-        const w = ctx.measureText(text).width + 8
-        const left = Math.min(Math.max(bx - w / 2, 2), cw - w - 2)
-        ctx.fillStyle = '#0B1117e6'
-        ctx.fillRect(left, cy2 + 14, w, 17)
-        ctx.fillStyle = '#F59E0B'
-        ctx.fillText(text, left + 4, cy2 + 26)
-      }
+    // Only signals marked by a scan. The map must not reveal one the robot hasn't found.
+    state.survivors.forEach(sv => {
+      const [bx, by] = worldToCanvas(sv.position[0], sv.position[2], cw, ch)
+      ctx.beginPath(); ctx.arc(bx, by, 5, 0, Math.PI * 2)
+      ctx.fillStyle = '#F59E0B'; ctx.fill()
+      ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 2
+      ctx.beginPath(); ctx.arc(bx, by, 9, 0, Math.PI * 2); ctx.stroke()
+      ctx.font = '600 11px Inter,sans-serif'
+      // Below the marker on a dark plate, kept inside the map edges.
+      const text = 'POSSIBLE SURVIVOR'
+      const w = ctx.measureText(text).width + 8
+      const left = Math.min(Math.max(bx - w / 2, 2), cw - w - 2)
+      ctx.fillStyle = '#0B1117e6'
+      ctx.fillRect(left, by + 14, w, 17)
+      ctx.fillStyle = '#F59E0B'
+      ctx.fillText(text, left + 4, by + 26)
     })
     // robot
     if (state.robot.deployed) {

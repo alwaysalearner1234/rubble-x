@@ -1,6 +1,6 @@
 // Pure safety rules. The simulation is not a certified safety system.
 import type { ActionTarget, ApprovalKind, FieldAction, MissionState, RobotState } from '../types/rubblex'
-import { distToDebris, remainingDebris } from './worldQueries'
+import { distToBox, remainingDebris } from './worldQueries'
 
 /** Deterministic stop: always stopped, velocity always exactly 0. */
 export function applyEmergencyStop(robot: RobotState): RobotState {
@@ -53,7 +53,7 @@ export function distanceToTarget(s: MissionState, target: ActionTarget): number 
   const { x, z } = s.robot.position
   if (target.kind === 'DEBRIS_CLEARANCE') {
     const d = remainingDebris(s.clearedDebrisIds).find(p => p.id === target.id)
-    return d ? distToDebris(x, z, d) : Infinity
+    return d ? distToBox(x, z, d) : Infinity
   }
   return Math.hypot(x - target.position[0], z - target.position[2])
 }
@@ -79,11 +79,11 @@ export function canExecute(s: MissionState, target: ActionTarget): Gate {
   if (target.kind === 'DEBRIS_CLEARANCE') {
     if (distance === Infinity) return { ok: false, reason: `${target.id} is not a loose debris object in the area.` }
     // Written so that a NaN distance is refused.
-    if (!(distance <= GRIPPER_REACH_M)) return { ok: false, reason: `${target.id} is ${distance.toFixed(1)} m away. Gripper reach is ${GRIPPER_REACH_M} m.` }
+    if (!(distance <= GRIPPER_REACH_M)) return { ok: false, reason: `${target.id} is ${distance.toFixed(2)} m away. Gripper reach is ${GRIPPER_REACH_M} m.` }
     return OK
   }
   if (!s.survivors.some(sv => sv.id === target.id)) return { ok: false, reason: 'The drop-off point is no longer marked.' }
-  if (!(distance <= DROP_RANGE_M)) return { ok: false, reason: `Drop-off point is ${distance.toFixed(1)} m away. Move within ${DROP_RANGE_M} m.` }
+  if (!(distance <= DROP_RANGE_M)) return { ok: false, reason: `Drop-off point is ${distance.toFixed(2)} m away. Move within ${DROP_RANGE_M} m.` }
   return OK
 }
 

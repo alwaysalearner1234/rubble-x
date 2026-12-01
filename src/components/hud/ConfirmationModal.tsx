@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react'
 import { AlertTriangle, CheckCircle, Hand, ShieldCheck, User, XCircle } from 'lucide-react'
 import type { MissionState } from '../../types/rubblex'
 import { store } from '../../simulation/missionStore'
 import { DROP_RANGE_M, GRIPPER_REACH_M, distanceToTarget } from '../../simulation/safety'
 import { C, StatusChip } from './ds'
 import { MiniBar } from './gauges'
+import { useDialog } from './useDialog'
 
 const COPY = {
   DEBRIS_CLEARANCE: {
@@ -20,10 +20,7 @@ const COPY = {
 /** Human-in-the-Loop approval modal. Nothing executes until the operator approves here. */
 export default function ConfirmationModal({ state }: { state: MissionState }) {
   const req = state.approvalRequest
-  const rejectRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (req.pending) rejectRef.current?.focus() // default focus on the safe choice
-  }, [req.pending])
+  const dialogRef = useDialog(req.pending) // starts on Reject, the safe choice
 
   const target = state.actions.find(a => a.id === req.actionId)?.target
   if (!req.pending || !req.kind || !target) return null
@@ -32,6 +29,7 @@ export default function ConfirmationModal({ state }: { state: MissionState }) {
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       style={{ background: 'rgba(5,10,16,0.78)', backdropFilter: 'blur(10px)' }}
       role="dialog"
@@ -108,7 +106,7 @@ export default function ConfirmationModal({ state }: { state: MissionState }) {
         </div>
         <div className="px-5 py-4 border-t border-line flex gap-3">
           <button
-            ref={rejectRef}
+            data-autofocus
             className="flex-1 inline-flex items-center justify-center gap-2 border border-line bg-panel2 text-muted rounded-[8px] px-4 py-2.5 text-[13px] font-semibold hover:border-red hover:text-red transition-colors"
             onClick={() => store.confirmApproval(false)}
           >

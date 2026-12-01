@@ -40,7 +40,7 @@ export default function TargetPicker({ title, options, selectedId, rangeM, empty
               {o.label} <span className="readout text-muted">({o.id})</span>
             </span>
             <span className={`readout text-[11px] shrink-0 ${inRange ? 'text-green' : 'text-amber'}`}>
-              {o.distanceM.toFixed(1)} m · {inRange ? 'IN RANGE' : 'TOO FAR'}
+              {o.distanceM.toFixed(2)} m · {inRange ? 'IN RANGE' : 'TOO FAR'}
             </span>
           </button>
         )

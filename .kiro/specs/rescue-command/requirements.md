@@ -17,14 +17,15 @@ A browser-based command interface for a simulated earthquake search-and-rescue r
 
 ### R3 Control simulated movement
 - `W/S` move, `A/D` turn, `Q/E` strafe, plus on-screen buttons.
-- Movement speed depends on operating mode. Obstacles block movement and the block is logged.
-- Movement is rejected while transforming, stopped, faulted or undeployed.
+- Movement speed depends on operating mode. Obstacles, tunnel walls and the edge of the area block movement, and each block is logged.
+- Movement is rejected while transforming, stopped, faulted or undeployed. Keyboard movement is also blocked while a dialog is open.
+- Keyboard movement follows real elapsed time, with catch-up limited to 0.5 s after a page stall. Anything that blocks movement also releases held keys, and moving again needs a new key press.
 
 ### R4 Operating modes and transformation
 - Modes: `CRAWLING` (alternating tripod gait), `ADAPTIVE` (low crouched profile, wide leg splay), `TRANSFORMING`, `SPHERICAL` (armoured rolling sphere).
 - Transform to Sphere / Unfold to Hexapod takes about 3 seconds and updates `transformationProgress` (0–100) with five stages:
   0–20 Stabilizing Chassis, 20–45 Folding Six Legs Inward, 45–70 Stowing Articulated Joints, 70–90 Closing Segmented Armor Shells, 90–100 Engaging Mechanical Locks.
-- The transform can be reversed mid-way. The pod must be `DETACHED` before transforming.
+- The transform can be reversed mid-way. The pod must be `DETACHED` before transforming. Leaving `ADAPTIVE` is refused where the larger body would overlap an obstacle.
 - One hierarchical rig is animated with nested pivots. Meshes are never swapped.
 
 ### R5 Robot rig
@@ -36,7 +37,7 @@ A browser-based command interface for a simulated earthquake search-and-rescue r
 ### R6 Sensors and survivor confidence
 - Optical, Thermal (°C), Acoustic (dB), Gas CO₂ (ppm) and LiDAR (m) react to proximity to the survivor, obstacles and hazards. Each card carries a `SIMULATED` pill.
 - Survivor Confidence is a number in [0, 100], capped below certainty, shown as a gauge with modality tags (`THERMAL`, `ACOUSTIC`, `CO₂`).
-- Unavailable or invalid data is shown as `ERROR` / `NO SIGNAL`. A Comms Loss fault degrades optical and acoustic feeds.
+- Unavailable or invalid data is shown as `ERROR` / `NO SIGNAL`. During Comms Loss, optical and acoustic show `NO SIGNAL`. Other readings keep their last value and show `STALE` with its age.
 
 ### R7 Rescue operations (loose debris only)
 - Debris clearance requires: deployed, not stopped or faulted, `DEBRIS GRIPPER POD` docked, mode `CRAWLING` or `ADAPTIVE`.

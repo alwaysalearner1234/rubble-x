@@ -12,7 +12,9 @@ import {
   activeAction, applyEmergencyStop, canDockModule, canExecute, canMove, canRequestDebrisClearance,
   canRequestFirstAid, distanceToTarget, isHexapodMode, isOperational, selectedTarget,
 } from './safety'
-import { collidesWithObstacle, inHazard, remainingDebris } from './worldQueries'
+import {
+  MOVE_LIMIT, bearingToSurvivor, cellKey, collidesWithObstacle, explorationPercent, inHazard, remainingDebris,
+} from './worldQueries'
 import {
   ELEVATED_CONFIDENCE_PCT, SIGNAL_CONFIDENCE_PCT, computeSensorBundle, computeSurvivorConfidence,
   holdSensorsOnCommsLoss, idleSensors,
@@ -26,6 +28,9 @@ export type MoveDir = 'forward' | 'backward' | 'strafeLeft' | 'strafeRight'
 const MAX_EVENTS = 80
 const SENSE_INTERVAL_MS = 1000
 const VELOCITY_HOLD_MS = 250
+/** Minimum spacing between trail points, and the number kept (well over 100 m). */
+const TRAIL_SPACING_M = 0.3
+const MAX_TRAIL_POINTS = 600
 /** Simulated time for one clearance or delivery attempt. */
 export const ACTION_DURATION_MS = 2500
 const NO_REQUEST: ApprovalRequest = { pending: false, kind: null, description: '', actionId: null }
@@ -190,6 +195,13 @@ function stepAction(s: MissionState, dtMs: number, now: number): MissionState {
   }
 }
 
+/** Add a trail point. Points close together are merged, so short steps don't use up the limit. */
+function extendTrail(trail: RobotState['pathHistory'], point: [number, number, number]): RobotState['pathHistory'] {
+  const anchor = trail[trail.length - 2]
+  const merge = anchor && Math.hypot(point[0] - anchor[0], point[2] - anchor[2]) < TRAIL_SPACING_M
+  return [...(merge ? trail.slice(0, -1) : trail), point].slice(-MAX_TRAIL_POINTS)
+}
+
 function phaseFor(s: MissionState): MissionPhase {
   if (s.robot.fault) return 'FAULT'
   if (s.robot.stopped) return 'STOPPED'
@@ -233,7 +245,9 @@ export class MissionStore {
 
     const { sensors, inputs } = computeSensorBundle(robot.position, now, s.clearedDebrisIds)
     const confidence = computeSurvivorConfidence(inputs)
-    const ai = buildIntelligence(sensors, confidence, robot.operatingMode, now)
+    const ai = buildIntelligence(
+      sensors, confidence, robot.operatingMode, bearingToSurvivor(robot.position.x, robot.position.z), now,
+    )
 
     let medical = s.medicalReachback
     let events = s.events
@@ -332,9 +346,11 @@ export class MissionStore {
     const s = this.state
     if (s.robot.deployed) return
     const now = Date.now()
+    const exploredCells = new Set([cellKey(s.robot.position.x, s.robot.position.z)])
     this.commit({
       ...s,
-      robot: { ...s.robot, deployed: true, velocity: 0 },
+      robot: { ...s.robot, deployed: true, velocity: 0, exploredCells },
+      missionProgress: explorationPercent(exploredCells.size),
       deploymentStartedAt: now,
       modeHistory: [...s.modeHistory, `${iso(now)} → CRAWLING (deployed)`],
       events: withEvent(s.events, 'Robot deployed into the simulated environment.', 'success', now),
@@ -374,37 +390,38 @@ export class MissionStore {
     if (dir === 'backward') { nx -= Math.sin(heading) * step; nz += Math.cos(heading) * step }
     if (dir === 'strafeRight') { nx += Math.cos(heading) * step; nz += Math.sin(heading) * step }
     if (dir === 'strafeLeft') { nx -= Math.cos(heading) * step; nz -= Math.sin(heading) * step }
-    nx = clamp(nx, -11.5, 11.5)
-    nz = clamp(nz, -11.5, 11.5)
+    nx = clamp(nx, -MOVE_LIMIT, MOVE_LIMIT)
+    nz = clamp(nz, -MOVE_LIMIT, MOVE_LIMIT)
 
-    if (collidesWithObstacle(nx, nz, bodyModeFor(r.operatingMode), s.clearedDebrisIds)) {
+    const dist = Math.hypot(nx - x, nz - z)
+    const atEdge = dist < 1e-6
+    if (atEdge || collidesWithObstacle(nx, nz, bodyModeFor(r.operatingMode), s.clearedDebrisIds)) {
       let events = s.events
       if (now - this.lastBlockedLogAt > 1500) {
-        events = withEvent(events, 'Obstacle detected. Route blocked.', 'warn', now)
+        events = withEvent(events, atEdge ? 'Edge of the simulated area. Route blocked.' : 'Obstacle detected. Route blocked.', 'warn', now)
         this.lastBlockedLogAt = now
       }
       this.commit({ ...s, robot: { ...r, velocity: 0 }, events }, now)
       return
     }
 
-    const dist = Math.hypot(nx - x, nz - z)
     const cells = new Set(r.exploredCells)
-    cells.add(`${Math.floor(nx / 2)},${Math.floor(nz / 2)}`)
+    cells.add(cellKey(nx, nz))
     const robot: RobotState = {
       ...r,
       position: { x: nx, y, z: nz, heading },
-      velocity: speed,
+      velocity: speed * (dist / step), // slower when sliding along the edge
       battery: Math.max(0, r.battery - dist * 0.15),
       distanceTravelled: r.distanceTravelled + dist,
       exploredCells: cells,
-      pathHistory: [...r.pathHistory, [nx, y, nz] as [number, number, number]].slice(-300),
+      pathHistory: extendTrail(r.pathHistory, [nx, y, nz]),
     }
     let events = s.events
     if (inHazard(nx, nz) && !inHazard(x, z)) {
       events = withEvent(events, 'Entered hazard zone. Structural instability reported (simulated).', 'warn', now)
     }
     this.lastMoveAt = now
-    this.commit({ ...s, robot, events, missionProgress: Math.min(100, Math.round((cells.size / 60) * 100)) }, now)
+    this.commit({ ...s, robot, events, missionProgress: explorationPercent(cells.size) }, now)
   }
 
   /** Turn for `dt` seconds. */
@@ -426,10 +443,21 @@ export class MissionStore {
 
   // ── operating modes and transformation ───────────────────
 
+  /** Leaving ADAPTIVE makes the body larger. Refuse if it would overlap something and trap the robot. */
+  private blockedFromExpanding(now: number): boolean {
+    const s = this.state
+    const { operatingMode, position } = s.robot
+    if (operatingMode !== 'ADAPTIVE') return false
+    if (!collidesWithObstacle(position.x, position.z, 'EXPLORATION', s.clearedDebrisIds)) return false
+    this.commit({ ...s, events: withEvent(s.events, 'Not enough space to leave ADAPTIVE mode. Move away from the obstacle first.', 'warn', now) }, now)
+    return true
+  }
+
   private setMode(mode: 'CRAWLING' | 'ADAPTIVE'): void {
     const s = this.state
     const now = Date.now()
     if (!isOperational(s.robot) || !isHexapodMode(s.robot) || s.robot.operatingMode === mode) return
+    if (this.blockedFromExpanding(now)) return
     this.commit({
       ...s,
       robot: { ...s.robot, operatingMode: mode, velocity: 0 },
@@ -466,6 +494,7 @@ export class MissionStore {
       this.commit({ ...s, events: withEvent(s.events, 'Detach the mission pod before transforming to sphere.', 'warn', now) }, now)
       return
     }
+    if (this.blockedFromExpanding(now)) return
     this.commit({
       ...s,
       robot: { ...r, operatingMode: 'TRANSFORMING', transformTarget: 100, velocity: 0, gripperExtended: false },
@@ -505,7 +534,8 @@ export class MissionStore {
     const thermal = typeof s.sensors.thermal.value === 'number' ? s.sensors.thermal.value : NaN
     const acoustic = typeof s.sensors.acoustic.value === 'number' ? s.sensors.acoustic.value : NaN
     let survivors = s.survivors
-    if (confidence >= SIGNAL_CONFIDENCE_PCT) {
+    // Keep the strongest scan. A weaker one from further away must not overwrite its evidence.
+    if (confidence >= SIGNAL_CONFIDENCE_PCT && confidence >= (s.survivors[0]?.confidence ?? 0)) {
       const sv: SurvivorSignal = {
         id: 'survivor-1',
         position: SURVIVOR_BEACONS[0].position,
@@ -648,6 +678,10 @@ export class MissionStore {
     const s = this.state
     if (!s.robot.gripperExtended) return
     const now = Date.now()
+    if (!isOperational(s.robot)) {
+      this.commit({ ...s, events: withEvent(s.events, 'Gripper is held in place. Clear the stop or fault first.', 'warn', now) }, now)
+      return
+    }
     const clearing = activeAction(s)?.target.kind === 'DEBRIS_CLEARANCE'
     const next = clearing ? failActive(s, 'gripper retracted by operator', now) : s
     this.commit({
@@ -698,7 +732,7 @@ export class MissionStore {
     this.commit({
       ...s,
       robot: { ...s.robot, stopped: false, fault: null, velocity: 0 },
-      events: withEvent(s.events, 'Emergency stop released.', 'info', now),
+      events: withEvent(s.events, s.robot.fault ? `${s.robot.fault.replace('_', ' ')} cleared. Robot released.` : 'Emergency stop released.', 'info', now),
     }, now)
   }
 

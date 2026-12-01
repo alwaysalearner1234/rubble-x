@@ -1,5 +1,6 @@
 // Rule-based advisory text built from simulated readings.
 // This is NOT a model inference. It is a deterministic rule set labelled as simulated in the UI.
+import type { Bearing } from '../simulation/worldQueries'
 import type { AIIntelligence, HazardLevel, OperatingMode, SensorBundle } from '../types/rubblex'
 
 function num(v: number | string): number {
@@ -10,6 +11,7 @@ export function buildIntelligence(
   sensors: SensorBundle,
   confidence: number,
   mode: OperatingMode,
+  bearing: Bearing,
   now: number,
 ): AIIntelligence {
   const thermal = num(sensors.thermal.value)
@@ -41,9 +43,11 @@ export function buildIntelligence(
 
   const recommendedRoute =
     confidence >= 50
-      ? 'Signals strengthen to the east. Approach carefully and request operator verification.'
+      ? bearing === 'here'
+        ? 'The signal is strongest here. Request operator verification.'
+        : `Signals strengthen to the ${bearing}. Approach carefully and request operator verification.`
       : confidence >= 25
-        ? 'Weak signal. Continue a slow sweep toward the east corridor.'
+        ? `Weak signal. Continue a slow sweep to the ${bearing}.`
         : 'No strong signal. Continue the sweep.'
 
   return {
