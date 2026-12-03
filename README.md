@@ -1,5 +1,9 @@
 # RUBBLE-X Rescue Command
 
+Demo video :  https://youtu.be/OSA5zk7psZM
+
+Live demo : https://rubble-x.vercel.app/
+
 Kiroween 2026, Frankenstein category. A hexapod that stitches itself into an armoured sphere, with swappable magnetic mission pods.
 
 > **SIMULATED / PROTOTYPE.** This is a browser software simulation. Robot movement, transformation, telemetry, sensor readings, survivor confidence, medical indicators, pod operations and AI advisories are all simulated. There is no hardware link, backend or validated detection model. Confidence values are illustrative, not probabilities. Scope is loose non-structural debris and first-aid reachback only. Nothing here is a medical diagnosis. The software emergency stop is not a certified safety system.
